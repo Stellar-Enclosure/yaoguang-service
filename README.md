@@ -45,6 +45,8 @@ The bootstrap installs parent/BOM models before building components and business
 
 The job worker reads claim candidates without locks, then claims them with a primary-side version and lease CAS. A stale or contested candidate can be skipped until a later poll; a successful CAS is required before the worker receives it. This change alone does not enable read/write splitting for the service.
 
+The claiming process keeps the committed lease version in a local snapshot for heartbeat and completion, so those operations do not depend on the claim already being visible on a replica. Concurrent renewals are serialized locally, transaction rollback restores the previous snapshot, and each database update still checks the lease token, expiry, status, and version. A process restart discards these snapshots; abandoned jobs become claimable again after their leases expire.
+
 `KnowledgeJobReadwritePostgresqlTest` is opt-in and creates then removes a random test table. Set `YAOGUANG_PG_READWRITE_IT=true` and `YAOGUANG_PG_TEST_CONFIG` to an absolute, owner-only properties file containing `primaryUrl`, `replicaUrl`, `username`, `password` and `database` for a dedicated physical primary/replica pair, then run `./mvnw -pl :stellar-enclosure-yaoguang-admin -Dtest=KnowledgeJobReadwritePostgresqlTest test`. The account must be allowed to inspect PostgreSQL cluster identity. The normal unit test run does not start or connect to a database.
 
 ## Application delivery (no package publication)

@@ -622,6 +622,11 @@ public interface KnowledgeRepository {
             @NotNull Instant leaseExpiresAt
     );
 
+    /** Returns the worker's claimed snapshot, whose ownership is still decided by the subsequent write CAS. */
+    default Optional<KnowledgeJobBO> findClaimedJob(String jobId, long leaseToken) {
+        return findJob(jobId);
+    }
+
     /**
      * 中文说明：执行 finish 操作；具名语句 {@code finishJob} 的端口，把终态载体（{@code SUCCEEDED/FAILED/STALE/CANCELLED}
      * 与 {@code stage}、{@code errorCode}、{@code result}）以

@@ -385,33 +385,30 @@ public class KnowledgeJobServiceImpl implements KnowledgeJobService {
     }
 
     /**
-     * 中文说明：执行 publishTerminal 操作；先读权威行（读不到即 404，绝不凭本地副本落笔），读只用于取回
-     * 现值以构造写回载体，所有权本身一律交给 {@code lease_token + status = 'RUNNING' +
+     * 中文说明：执行 publishTerminal 操作；使用本次成功领取的快照构造写回载体，所有权一律交给
+     * {@code lease_token + status = 'RUNNING' +
      * lease_expires_at > now()} 这条 CAS 裁决，因此过期或被接管的租约既不能发布版本也不能写终态。
      * 可写状态限于四个终态与 {@code RETRY_WAIT}，其余（含 {@code QUEUED}/{@code RUNNING}）按 422 拒绝：
      * 本方法只收尾，不排队也不重启。尝试数在这里统一递增并受 {@code maxAttempts}（与库内 {@code attempt
      * CHECK 0..3}）双重封顶：自动重试若已用完预算，就把 {@code RETRY_WAIT} 降级成 {@code FAILED}，
      * 于是“至多 3 次总尝试、5s/30s 退避、仅对显式可重试错误”在写回处收口，而不依赖每个策略自我约束。
-     * CAS 命中后返回重读的权威载体；未命中即判定所有权已丢失：本次结论作废、绝不覆盖新持有者，也不在
-     * 提交之后重试，只把库中现值如实交回。
-     * English summary: Executes the publishTerminal operation: the authoritative row is read first (an unreadable one being a
-     * 404, never a write from a local copy) while the read only supplies the current values the write-back carrier is
-     * built from: ownership itself is decided solely by the CAS under {@code lease_token + status = 'RUNNING' +
+     * CAS 命中后返回此次写入的载体；未命中时返回副本可见的状态，副本尚无记录时返回原领取快照。
+     * English summary: Builds the write-back from the successful claim snapshot; ownership is decided by the primary CAS
+     * under {@code lease_token + status = 'RUNNING' +
      * lease_expires_at > now()}, which is why a lapsed lease can neither publish a revision nor write a terminal state. The
      * writable states are the four terminal ones plus {@code RETRY_WAIT}; anything else (including {@code QUEUED}/
      * {@code RUNNING}) is a 422 because this method only settles work, it neither enqueues nor restarts it. Attempts are
      * incremented centrally here and doubly capped by {@code maxAttempts} next to the stored {@code attempt CHECK 0..3}: a
      * {@code RETRY_WAIT} whose budget is spent is downgraded to {@code FAILED}, so "at most three attempts, 5s/30s back-off,
      * explicitly retryable errors only" closes at the write-back instead of relying on every strategy to police itself. A
-     * hit returns the re-read authoritative carrier; a miss declares ownership lost: this outcome is void, it never
-     * overwrites the new holder and is never retried after commit, only the stored value is handed back honestly.
+     * hit returns the written carrier; a miss returns the replica-visible state or the original claim snapshot.
      *
      * 用法 / Usage: {@code knowledgeJobServiceImpl.publishTerminal(job, leaseToken)}；{@code leaseToken} 必须是
      * {@link #claimAvailable(int)} 给出的值且此前 {@link #heartbeat(KnowledgeJobBO)} 仍成立；本方法内既无模型调用，
      * 也不会在未持租约时尝试切换活动版本。
      * @param job 参数 携带终态的作业载体；parameter the job carrier holding the terminal state.
      * @param leaseToken 参数 认领时获得的租约令牌，正整数；parameter the lease token acquired at claim time.
-     * @return 返回 库中权威的作业业务载体；returns the authoritative job carrier from the database.
+     * @return 返回 写入载体或可见的已领取状态；returns the written carrier or visible claimed state.
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -425,17 +422,18 @@ public class KnowledgeJobServiceImpl implements KnowledgeJobService {
                     "publishing a terminal state requires the id of a persisted job"
             );
         }
-        KnowledgeJobBO current = requireJob(job.getId());
+        KnowledgeJobBO current = knowledgeRepository.findClaimedJob(job.getId(), leaseToken)
+                .orElseThrow(() -> new IllegalStateException("KNOWLEDGE_JOB_LEASE_LOST"));
         KnowledgeJobBO writeBack = terminalCarrier(job, current);
         if (!knowledgeRepository.finish(writeBack, leaseToken)) {
             log.info("KNOWLEDGE_JOB_PUBLISH_LOST jobId={} token={} status={} outcome=void",
                     current.getId(), leaseToken, writeBack.getStatus());
-            return knowledgeRepository.findJob(current.getId()).orElse(writeBack);
+            return knowledgeRepository.findJob(current.getId()).orElse(current);
         }
         log.info("KNOWLEDGE_JOB_PUBLISHED jobId={} status={} stage={} attempt={} errorCode={}",
                 current.getId(), writeBack.getStatus(), writeBack.getStage(), writeBack.getAttempt(),
                 writeBack.getErrorCode());
-        return knowledgeRepository.findJob(current.getId()).orElse(writeBack);
+        return writeBack.setRevision(Math.addExact(current.getRevision(), 1L));
     }
 
     /**

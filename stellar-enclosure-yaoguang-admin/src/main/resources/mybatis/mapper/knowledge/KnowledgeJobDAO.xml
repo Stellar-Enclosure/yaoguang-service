@@ -58,7 +58,7 @@
         UPDATE yaoguang_knowledge_job SET status = 'RUNNING', lease_owner = #{leaseOwner}, lease_token = #{leaseToken},
             lease_expires_at = #{leaseExpiresAt,jdbcType=TIMESTAMP}, revision = revision + 1, version = version + 1,
             update_user_id = #{et.updateUserId}, update_time = #{et.updateTime,jdbcType=TIMESTAMP}
-        WHERE id = #{et.id} AND tenant_id = #{et.tenantId} AND deleted_at IS NULL AND version = #{et.version}
+        WHERE id = #{et.id} AND tenant_id = #{et.tenantId} AND deleted_at IS NULL AND version = #{MP_OPTLOCK_VERSION_ORIGINAL}
             AND status = #{et.status} AND lease_token = #{et.leaseToken}
             AND (next_attempt_at &lt;= #{now,jdbcType=TIMESTAMP} OR lease_expires_at &lt;= #{now,jdbcType=TIMESTAMP})
     </update>
@@ -69,11 +69,12 @@
          A heartbeat is a versioned UPDATE carrying the technical version too, so like claimJob/finishJob it carries et:
          the guarded boundary (validateVersionedUpdate) demands exactly one bound Long version predicate in the WHERE plus
          update_user_id = the guard-context user and an Instant update_time in the SET, which bare id/tenantId parameters
-         cannot satisfy. A heartbeat extends only lease_expires_at: the business revision, stage and attempt never move. -->
+         cannot satisfy. MP_OPTLOCK_VERSION_ORIGINAL is the value before MP increments et.version.
+         A heartbeat extends only lease_expires_at: the business revision, stage and attempt never move. -->
     <update id="heartbeatJob">
         UPDATE yaoguang_knowledge_job SET lease_expires_at = #{leaseExpiresAt,jdbcType=TIMESTAMP}, version = version + 1,
             update_user_id = #{et.updateUserId}, update_time = #{et.updateTime,jdbcType=TIMESTAMP}
-        WHERE id = #{et.id} AND tenant_id = #{et.tenantId} AND deleted_at IS NULL AND version = #{et.version}
+        WHERE id = #{et.id} AND tenant_id = #{et.tenantId} AND deleted_at IS NULL AND version = #{MP_OPTLOCK_VERSION_ORIGINAL}
             AND status = 'RUNNING' AND lease_token = #{leaseToken} AND lease_expires_at &gt; #{now,jdbcType=TIMESTAMP}
     </update>
     <update id="finishJob">
@@ -82,7 +83,7 @@
             result = #{et.result,typeHandler=top.egon.cola.component.yaoguang.admin.shared.dao.typehandler.GatewayJsonbTypeHandler},
             revision = revision + 1, version = version + 1,
             update_user_id = #{et.updateUserId}, update_time = #{et.updateTime,jdbcType=TIMESTAMP}
-        WHERE id = #{et.id} AND tenant_id = #{et.tenantId} AND deleted_at IS NULL AND version = #{et.version}
+        WHERE id = #{et.id} AND tenant_id = #{et.tenantId} AND deleted_at IS NULL AND version = #{MP_OPTLOCK_VERSION_ORIGINAL}
             AND status = 'RUNNING' AND lease_token = #{leaseToken} AND lease_expires_at &gt; #{now,jdbcType=TIMESTAMP}
     </update>
 </mapper>

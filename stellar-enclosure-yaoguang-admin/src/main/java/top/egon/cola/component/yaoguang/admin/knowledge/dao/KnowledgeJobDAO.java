@@ -72,13 +72,13 @@ public interface KnowledgeJobDAO extends EgonColaMapper<KnowledgeJobPO> {
      * lease_expires_at > now}；返回 0 即所有权已丢失（租约超时被接管、令牌已推进或作业已终态），
      * 调用方必须立即停止工作并放弃发布。心跳只延长 {@code lease_expires_at}，不推进业务 {@code revision}，
      * 也不改变 {@code stage}/{@code attempt}；它仍是一条版本化 UPDATE，所以技术 {@code version} 与审计两列照守卫
-     * 要求随 {@code et} 走（{@code WHERE ... version = #{et.version}}、{@code SET update_user_id/update_time}）。
+     * 要求随 {@code et} 走（{@code WHERE ... version = #{MP_OPTLOCK_VERSION_ORIGINAL}}、{@code SET update_user_id/update_time}）。
      * English summary: Extends the lease expiry by heartbeat under {@code id + tenant_id + lease_token +
      * status='RUNNING' + lease_expires_at > now}; a zero result means ownership is gone (the lease lapsed and was taken over,
      * the token advanced, or the job turned terminal) and the caller must stop working and abandon publication. A heartbeat
      * only moves {@code lease_expires_at}: it never advances the business {@code revision} nor touches {@code stage}/{@code attempt},
      * yet being a versioned UPDATE it still carries the technical {@code version} and the audit pair through {@code et} exactly as
-     * the guard demands ({@code WHERE ... version = #{et.version}}, {@code SET update_user_id/update_time}).
+     * the guard demands ({@code WHERE ... version = #{MP_OPTLOCK_VERSION_ORIGINAL}}, {@code SET update_user_id/update_time}).
      *
      * 用法 / Usage: 只由 {@code MpKnowledgeRepository.heartbeat(String, long, Instant)} 调用；{@code et} 必须是刚读到的
      * 活跃行，其 {@code version} 提供 CAS 谓词、{@code updateUserId}/{@code updateTime} 提供守卫审计绑定，

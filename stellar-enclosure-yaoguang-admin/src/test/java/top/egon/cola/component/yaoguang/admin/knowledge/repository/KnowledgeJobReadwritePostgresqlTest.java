@@ -106,7 +106,15 @@ class KnowledgeJobReadwritePostgresqlTest {
                     .getBoundSql(Map.of("now", now, "slots", 1)).getSql().replace("yaoguang_knowledge_job", table);
             String claim = configuration.getMappedStatement(prefix + "claimJob")
                     .getBoundSql(Map.of("et", row, "leaseOwner", "worker", "leaseToken", 1L,
-                            "leaseExpiresAt", now.plusSeconds(120), "now", now))
+                            "leaseExpiresAt", now.plusSeconds(120), "now", now, "MP_OPTLOCK_VERSION_ORIGINAL", 7L))
+                    .getSql().replace("yaoguang_knowledge_job", table);
+            String heartbeat = configuration.getMappedStatement(prefix + "heartbeatJob")
+                    .getBoundSql(Map.of("et", row, "leaseToken", 1L, "leaseExpiresAt", now.plusSeconds(120),
+                            "now", now, "MP_OPTLOCK_VERSION_ORIGINAL", 8L))
+                    .getSql().replace("yaoguang_knowledge_job", table);
+            String finish = configuration.getMappedStatement(prefix + "finishJob")
+                    .getBoundSql(Map.of("et", row, "leaseToken", 1L, "now", now,
+                            "MP_OPTLOCK_VERSION_ORIGINAL", 9L))
                     .getSql().replace("yaoguang_knowledge_job", table);
             transaction.executeWithoutResult(status -> {
                 assertThat(claim(jdbc, claim, now)).isEqualTo(1);
@@ -119,12 +127,26 @@ class KnowledgeJobReadwritePostgresqlTest {
                 assertThat(List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)))
                         .containsExactlyInAnyOrder(0, 1);
             }
+            transaction.executeWithoutResult(status -> {
+                assertThat(heartbeat(jdbc, heartbeat, now, 8L, 1L)).isEqualTo(1);
+                status.setRollbackOnly();
+            });
+            int renewed = transaction.execute(status -> heartbeat(jdbc, heartbeat, now, 8L, 1L));
+            int wrongToken = transaction.execute(status -> heartbeat(jdbc, heartbeat, now, 9L, 2L));
+            assertThat(renewed).isEqualTo(1);
+            assertThat(wrongToken).isZero();
+            transaction.executeWithoutResult(status -> {
+                assertThat(finish(jdbc, finish, now)).isEqualTo(1);
+                status.setRollbackOnly();
+            });
+            int finished = transaction.execute(status -> finish(jdbc, finish, now));
+            assertThat(finished).isEqualTo(1);
             try (var connection = DriverManager.getConnection(primaryUrl, username, password);
                  var result = connection.createStatement().executeQuery("SELECT version, lease_token, status FROM public." + table)) {
                 assertThat(result.next()).isTrue();
-                assertThat(result.getLong(1)).isEqualTo(8L);
+                assertThat(result.getLong(1)).isEqualTo(10L);
                 assertThat(result.getLong(2)).isEqualTo(1L);
-                assertThat(result.getString(3)).isEqualTo("RUNNING");
+                assertThat(result.getString(3)).isEqualTo("SUCCEEDED");
             }
         } finally {
             try {
@@ -153,6 +175,16 @@ class KnowledgeJobReadwritePostgresqlTest {
     private static int claim(JdbcTemplate jdbc, String sql, Instant now) {
         return jdbc.update(sql, "worker", 1L, Timestamp.from(now.plusSeconds(120)), "worker", Timestamp.from(now),
                 42L, 1L, 7L, "QUEUED", 0L, Timestamp.from(now), Timestamp.from(now));
+    }
+
+    private static int heartbeat(JdbcTemplate jdbc, String sql, Instant now, long version, long token) {
+        return jdbc.update(sql, Timestamp.from(now.plusSeconds(180)), "worker", Timestamp.from(now),
+                42L, 1L, version, token, Timestamp.from(now));
+    }
+
+    private static int finish(JdbcTemplate jdbc, String sql, Instant now) {
+        return jdbc.update(sql, "SUCCEEDED", "DONE", 1, Timestamp.from(now), null, null,
+                "worker", Timestamp.from(now), 42L, 1L, 9L, 1L, Timestamp.from(now));
     }
 
     private static void awaitReplica(String url, String user, String password, String database, String table) throws Exception {

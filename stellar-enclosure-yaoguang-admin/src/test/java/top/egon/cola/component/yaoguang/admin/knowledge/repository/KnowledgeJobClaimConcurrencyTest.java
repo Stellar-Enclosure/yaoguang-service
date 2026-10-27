@@ -49,6 +49,55 @@ class KnowledgeJobClaimConcurrencyTest {
     }
 
     @Test
+    void customLeaseUpdatesBindTheOriginalVersionAfterTheMpInterceptorIncrementsTheEntity() throws Exception {
+        var configuration = new MybatisConfiguration();
+        String resource = "mybatis/mapper/knowledge/KnowledgeJobDAO.xml";
+        try (var input = getClass().getClassLoader().getResourceAsStream(resource)) {
+            new XMLMapperBuilder(input, configuration, resource, configuration.getSqlFragments()).parse();
+        }
+        var assistant = new org.apache.ibatis.builder.MapperBuilderAssistant(configuration, resource);
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, KnowledgeJobPO.class);
+        configuration.setEnvironment(new org.apache.ibatis.mapping.Environment("test",
+                new org.mybatis.spring.transaction.SpringManagedTransactionFactory(), mock(javax.sql.DataSource.class)));
+        var properties = new top.egon.cola.component.common.mybatis.autoconfigure.EgonColaMybatisPlusProperties();
+        var tenantGuard = new top.egon.cola.component.common.mybatis.interceptor.EgonColaTenantIdGuardInnerInterceptor(
+                () -> "system:test", properties);
+        new org.springframework.context.annotation.CommonAnnotationBeanPostProcessor()
+                .postProcessBeforeInitialization(tenantGuard, "sqlGuard");
+        var routeGuard = new top.egon.cola.component.common.mybatis.interceptor.EgonColaLocalWriteGuardInnerInterceptor(
+                query -> new top.egon.cola.component.common.mybatis.routing.EgonColaRouteResult(
+                        List.of(new top.egon.cola.component.common.mybatis.routing.EgonColaPhysicalTargetBO(
+                                "primary", "public", "yaoguang_knowledge_job")), "a".repeat(64)),
+                tenantGuard, mock(top.egon.cola.component.common.mybatis.routing.EgonColaTwoLevelRouteStrategy.class), Map.of());
+        var optimistic = new com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInterceptor();
+        org.slf4j.MDC.put("tenantId", "1"); org.slf4j.MDC.put("userId", "system:test");
+        try {
+            for (String name : List.of("claimJob", "heartbeatJob", "finishJob")) {
+                var row = KnowledgeJobPO.builder().id(42L).tenantId(1L).version(7L).leaseToken(0L).status("QUEUED")
+                        .updateUserId("system:test").updateTime(Instant.now()).build();
+                Map<String, Object> parameters = new java.util.HashMap<>();
+                parameters.put("et", row); parameters.put("leaseToken", 1L); parameters.put("leaseOwner", "worker");
+                parameters.put("leaseExpiresAt", Instant.now()); parameters.put("now", Instant.now());
+                var statement = configuration.getMappedStatement(KnowledgeJobDAO.class.getName() + "." + name);
+                optimistic.beforeUpdate(mock(org.apache.ibatis.executor.Executor.class), statement, parameters);
+                assertThat(row.getVersion()).as(name).isEqualTo(8L);
+                assertThat(parameters.get("MP_OPTLOCK_VERSION_ORIGINAL")).as(name).isEqualTo(7L);
+                assertThat(statement.getBoundSql(parameters).getParameterMappings()).as(name)
+                        .extracting(org.apache.ibatis.mapping.ParameterMapping::getProperty)
+                        .contains("MP_OPTLOCK_VERSION_ORIGINAL").doesNotContain("et.version");
+                var handler = configuration.newStatementHandler(mock(org.apache.ibatis.executor.Executor.class), statement,
+                        parameters, org.apache.ibatis.session.RowBounds.DEFAULT, null, statement.getBoundSql(parameters));
+                org.assertj.core.api.Assertions.assertThatCode(() -> {
+                    tenantGuard.beforePrepare(handler, null, null);
+                    routeGuard.beforePrepare(handler, null, null);
+                }).as(name).doesNotThrowAnyException();
+            }
+        } finally {
+            org.slf4j.MDC.remove("tenantId"); org.slf4j.MDC.remove("userId");
+        }
+    }
+
+    @Test
     void competingWorkersOnlyReturnTheCandidateWhoseClaimCasSucceeds() throws Exception {
         var dao = mock(KnowledgeJobDAO.class);
         var converter = mock(KnowledgeJobPersistenceConverter.class);

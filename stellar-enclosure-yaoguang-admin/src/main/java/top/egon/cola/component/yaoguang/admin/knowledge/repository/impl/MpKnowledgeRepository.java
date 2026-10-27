@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import top.egon.cola.component.common.core.exception.CommonException;
+import top.egon.cola.component.common.mybatis.business.EgonColaTenantIdProvider;
 import top.egon.cola.component.yaoguang.admin.config.properties.KnowledgeProperties;
 import top.egon.cola.component.yaoguang.admin.knowledge.converter.KnowledgeBasePersistenceConverter;
 import top.egon.cola.component.yaoguang.admin.knowledge.converter.KnowledgeChunkPersistenceConverter;
@@ -82,7 +83,7 @@ import top.egon.cola.component.yaoguang.admin.shared.domain.exception.GatewayAdm
  * 只有 {@link #stageChunks(String, String, List)} 与短只读分页快照自行声明 {@code @Transactional}
  * （分页快照用 {@code REPEATABLE_READ}，与调用方已有事务合并为同一快照）；上传三写
  * （{@code insertDocument} → {@code insertRevision} → {@code insertJob}）以及
- * {@link #claimNext(int)} 的「锁定读取 + 逐行 CAS」都必须在调用方 {@code gatewayTransactionManager}
+ * {@link #claimNext(int)} 的「无锁读取 + 逐行 CAS」都必须在调用方 {@code gatewayTransactionManager}
  * 事务内执行，端口本身不为其扩事务，模型调用绝不在任何事务与行锁之内。写入裁决只认影响行数：
  * 布尔 {@code false} 或 {@code 0} 表示期望修订、租约令牌、运行状态或可见性已不成立，它不是成功，
  * 调用方按 {@code 409 KNOWLEDGE_REVISION_CONFLICT}（现值由业务层回读）或「所有权已丢失」如实处理；
@@ -94,7 +95,7 @@ import top.egon.cola.component.yaoguang.admin.shared.domain.exception.GatewayAdm
  * Transaction boundaries: only {@link #stageChunks(String, String, List)} and the short read-only page snapshots declare
  * {@code @Transactional} (the page snapshots use {@code REPEATABLE_READ} and join the caller's transaction into one snapshot);
  * the upload trio ({@code insertDocument} → {@code insertRevision} → {@code insertJob}) and {@link #claimNext(int)}'s
- * "locking read plus per-row CAS" must run inside the caller's {@code gatewayTransactionManager} transaction, which this port
+ * "unlocked read plus per-row CAS" must run inside the caller's {@code gatewayTransactionManager} transaction, which this port
  * never widens, and a model call never sits inside a transaction or a row lock. Writes are decided solely by the affected row
  * count: {@code false} or {@code 0} means the expected revision, lease token, running state or visibility no longer holds,
  * which is not success, and a unique-key race surfaces honestly as a conflict because the transaction is already aborted (a
@@ -120,6 +121,8 @@ public class MpKnowledgeRepository implements KnowledgeRepository {
 
     /** 中文说明：本 JVM 的 worker 实例身份，写入 {@code lease_owner}（varchar(128)）；只含进程与主机标识，不含密钥与租户数据。 English summary: this JVM's worker identity written into {@code lease_owner} (varchar(128)); process and host only, never a secret or tenant datum. */
     private static final String WORKER_IDENTITY = workerIdentity();
+
+    private final KnowledgeJobLeaseRegistry claimedLeases = new KnowledgeJobLeaseRegistry();
 
     @Qualifier("knowledgeBasePersistenceRepository")
     private final KnowledgeBasePersistenceRepository basePersistenceRepository;
@@ -906,6 +909,7 @@ public class MpKnowledgeRepository implements KnowledgeRepository {
         List<KnowledgeJobBO> claimed = new ArrayList<>(candidates.size());
         for (KnowledgeJobPO row : candidates) {
             long token = leaseTokenOf(row) + 1;
+            long observedVersion = row.getVersion();
             Instant expiresAt = now.plus(knowledgeProperties.getLease());
             if (knowledgeJobDAO.claimJob(row, WORKER_IDENTITY, token, expiresAt, now) != 1) {
                 log.info("YUHENG_ADMIN_KNOWLEDGE_JOB_CLAIM_LOST jobId={} observedToken={}", row.getId(), row.getLeaseToken());
@@ -915,7 +919,10 @@ public class MpKnowledgeRepository implements KnowledgeRepository {
             row.setLeaseOwner(WORKER_IDENTITY);
             row.setLeaseToken(token);
             row.setLeaseExpiresAt(expiresAt);
+            row.setVersion(Math.addExact(observedVersion, 1L));
             row.setRevision(revisionOf(row.getRevision()) + 1);
+            claimedLeases.remember(new KnowledgeJobLeaseRegistry.Key(row.getTenantId(), row.getId(), token),
+                    row, row.getVersion(), expiresAt);
             claimed.add(jobPersistenceConverter.toBusiness(row));
         }
         log.info("YUHENG_ADMIN_KNOWLEDGE_JOB_CLAIMED candidates={} claimed={} worker={}", candidates.size(), claimed.size(), WORKER_IDENTITY);
@@ -923,13 +930,12 @@ public class MpKnowledgeRepository implements KnowledgeRepository {
     }
 
     /**
-     * 中文说明：执行 heartbeat 操作；具名语句 {@code heartbeatJob} 的端口：按主键读活跃行，令牌或运行态在读取处
-     * 已不成立即返回 {@code false}，否则把刚读到的行交给 CAS 顺延 {@code lease_expires_at}；
+     * 中文说明：执行 heartbeat 操作；使用已成功领取的本地版本快照提交 {@code heartbeatJob} CAS，
+     * 不依赖副本立即回放领取结果；
      * 影响 0 行同样是 {@code false}——所有权已丢失，调用方必须停止工作并放弃发布。心跳不推进业务 revision，
      * 也不改 {@code stage}/{@code attempt}。
-     * English summary: Executes the heartbeat operation, the port of {@code heartbeatJob}: the active row is read by primary key,
-     * a token or running state that already fails at load time returning {@code false}, otherwise the freshly read row is
-     * handed to the CAS extending {@code lease_expires_at}. A zero-row effect is likewise {@code false} — ownership is gone
+     * English summary: Extends {@code lease_expires_at} with the locally claimed version; the primary CAS decides ownership
+     * without relying on immediate replica replay. A zero-row effect is {@code false} — ownership is gone
      * and the caller must stop working and abandon publication. A heartbeat advances neither the business revision nor
      * {@code stage}/{@code attempt}.
      *
@@ -945,28 +951,34 @@ public class MpKnowledgeRepository implements KnowledgeRepository {
             String jobId,
             long leaseToken,
             Instant leaseExpiresAt) {
-        KnowledgeJobPO row = jobPersistenceRepository.getById(idOf(jobId));
-        if (row == null || row.getLeaseToken() == null || row.getLeaseToken() != leaseToken
-                || !KnowledgeJobStatusEnum.RUNNING.wireValue().equals(row.getStatus())) {
-            log.info("YUHENG_ADMIN_KNOWLEDGE_JOB_HEARTBEAT_NO_LEASE jobId={} token={}", jobId, leaseToken);
-            return false;
-        }
-        boolean held = knowledgeJobDAO.heartbeatJob(row, leaseToken, leaseExpiresAt, now()) == 1;
+        var key = leaseKey(jobId, leaseToken);
+        boolean held = claimedLeases.write(key, lease -> {
+            long nextVersion = Math.addExact(lease.version, 1L);
+            Instant expiry = leaseExpiresAt.isAfter(lease.expiresAt) ? leaseExpiresAt : lease.expiresAt;
+            KnowledgeJobPO row = KnowledgeJobPO.builder().id(key.jobId()).tenantId(key.tenantId())
+                    .version(lease.version).build();
+            if (knowledgeJobDAO.heartbeatJob(row, leaseToken, expiry, now()) != 1) { return false; }
+            lease.version = nextVersion;
+            lease.expiresAt = expiry;
+            return true;
+        });
         if (!held) {
             log.info("YUHENG_ADMIN_KNOWLEDGE_JOB_HEARTBEAT_CAS_LOST jobId={} token={}", jobId, leaseToken);
         }
         return held;
     }
 
+    @Override
+    public Optional<KnowledgeJobBO> findClaimedJob(String jobId, long leaseToken) {
+        return claimedLeases.read(leaseKey(jobId, leaseToken), lease ->
+                jobPersistenceConverter.toBusiness(lease.claimed).setLeaseExpiresAt(lease.expiresAt))
+                .or(() -> findJob(jobId));
+    }
+
     /**
-     * 中文说明：执行 finish 操作；具名语句 {@code finishJob} 的端口：按主键读活跃行后，只把载体给出的终态五列
-     * （{@code status}/{@code stage}/{@code attempt}/{@code nextAttemptAt}/{@code errorCode}/{@code result}）覆写到该行上，
-     * 令租约三列与技术 {@code version} 保持观察值，再交语句以 {@code lease_token + status='RUNNING' +
+     * 中文说明：执行 finish 操作；以本地已领取快照提供技术版本，将终态字段交给语句以 {@code lease_token + status='RUNNING' +
      * lease_expires_at > now} 为条件写回；0 行返回 {@code false}，即本次执行结果作废，过期租约不留下任何状态。
-     * English summary: Executes the finish operation, the port of {@code finishJob}: after the active row is read by primary key,
-     * only the terminal columns the carrier offers ({@code status}/{@code stage}/{@code attempt}/{@code nextAttemptAt}/
-     * {@code errorCode}/{@code result}) are copied onto that row so the three lease columns and the technical {@code version}
-     * keep their observed values, and the statement then writes them back under {@code lease_token + status='RUNNING' +
+     * English summary: Writes the terminal columns using the local claimed version under {@code lease_token + status='RUNNING' +
      * lease_expires_at > now}. A zero-row effect returns {@code false}, voiding this execution's outcome: a lapsed lease leaves
      * no state behind.
      *
@@ -980,23 +992,28 @@ public class MpKnowledgeRepository implements KnowledgeRepository {
     public boolean finish(
             KnowledgeJobBO job,
             long leaseToken) {
-        KnowledgeJobPO row = jobPersistenceRepository.getById(idOf(job.getId()));
-        if (row == null) {
-            log.info("YUHENG_ADMIN_KNOWLEDGE_JOB_FINISH_ABSENT jobId={}", job.getId());
-            return false;
-        }
         if (job.getStatus() == null || job.getStage() == null) {
             throw validation("a terminal job write-back requires both status and stage");
         }
-        row.setStatus(job.getStatus().wireValue());
-        row.setStage(job.getStage().wireValue());
-        row.setAttempt(job.getAttempt() == null ? row.getAttempt() : job.getAttempt());
-        row.setNextAttemptAt(job.getNextAttemptAt() == null ? row.getNextAttemptAt() : job.getNextAttemptAt());
-        row.setErrorCode(job.getErrorCode());
-        row.setResult(job.getResult());
-        boolean written = knowledgeJobDAO.finishJob(row, leaseToken, now()) == 1;
+        var key = leaseKey(job.getId(), leaseToken);
+        boolean written = claimedLeases.write(key, lease -> {
+            long nextVersion = Math.addExact(lease.version, 1L);
+            KnowledgeJobPO row = KnowledgeJobPO.builder().id(key.jobId()).tenantId(key.tenantId())
+                    .version(lease.version).status(job.getStatus().wireValue()).stage(job.getStage().wireValue())
+                    .attempt(job.getAttempt() == null ? lease.claimed.getAttempt() : job.getAttempt())
+                    .nextAttemptAt(job.getNextAttemptAt() == null ? lease.claimed.getNextAttemptAt() : job.getNextAttemptAt())
+                    .errorCode(job.getErrorCode()).result(job.getResult()).build();
+            if (knowledgeJobDAO.finishJob(row, leaseToken, now()) != 1) { return false; }
+            lease.version = nextVersion;
+            lease.finished = true;
+            return true;
+        });
         log.info("YUHENG_ADMIN_KNOWLEDGE_JOB_FINISHED jobId={} status={} written={}", job.getId(), job.getStatus(), written);
         return written;
+    }
+
+    private static KnowledgeJobLeaseRegistry.Key leaseKey(String jobId, long leaseToken) {
+        return new KnowledgeJobLeaseRegistry.Key(EgonColaTenantIdProvider.currentTenantId(), idOf(jobId), leaseToken);
     }
 
     /**
