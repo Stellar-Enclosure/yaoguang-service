@@ -100,6 +100,67 @@ class KnowledgeJobLeaseRegistryTest {
         }
     }
 
+    @Test
+    void savepointRollbackRestoresTheVersionBeforeTheNestedWork() {
+        registry.remember(key, new KnowledgeJobPO(), 8L, expiry);
+        begin();
+        registry.write(key, lease -> { lease.version = 9L; return true; });
+        Object savepoint = new Object();
+        TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.savepoint(savepoint));
+        registry.write(key, lease -> { lease.version = 10L; lease.finished = true; return true; });
+        TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.savepointRollback(savepoint));
+        assertThat(registry.read(key, lease -> lease.version)).contains(9L);
+        complete(TransactionSynchronization.STATUS_COMMITTED);
+        assertThat(registry.read(key, lease -> lease.version)).contains(9L);
+    }
+
+    @Test
+    void claimAndFailedCasInsideSavepointDoNotSurviveItsRollback() {
+        begin();
+        Object savepoint = new Object();
+        registry.remember(key, new KnowledgeJobPO(), 8L, expiry);
+        TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.savepointRollback(savepoint));
+        assertThat(registry.read(key, lease -> lease.version)).isEmpty();
+        complete(TransactionSynchronization.STATUS_COMMITTED);
+
+        registry.remember(key, new KnowledgeJobPO(), 8L, expiry);
+        begin();
+        Object nested = new Object();
+        assertThat(registry.write(key, lease -> false)).isFalse();
+        TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.savepointRollback(nested));
+        assertThat(registry.read(key, lease -> lease.version)).contains(8L);
+        complete(TransactionSynchronization.STATUS_COMMITTED);
+    }
+
+    @Test
+    void springNestedTransactionRollbackRestoresTheOuterClaimSnapshot() throws Exception {
+        var dataSource = org.mockito.Mockito.mock(javax.sql.DataSource.class);
+        var connection = org.mockito.Mockito.mock(java.sql.Connection.class);
+        var metadata = org.mockito.Mockito.mock(java.sql.DatabaseMetaData.class);
+        org.mockito.Mockito.when(dataSource.getConnection()).thenReturn(connection);
+        org.mockito.Mockito.when(connection.getAutoCommit()).thenReturn(true);
+        org.mockito.Mockito.when(connection.getMetaData()).thenReturn(metadata);
+        org.mockito.Mockito.when(metadata.supportsSavepoints()).thenReturn(true);
+        org.mockito.Mockito.when(connection.setSavepoint(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(org.mockito.Mockito.mock(java.sql.Savepoint.class));
+        var manager = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+        var outer = new org.springframework.transaction.support.TransactionTemplate(manager);
+        var nested = new org.springframework.transaction.support.TransactionTemplate(manager);
+        nested.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+
+        outer.executeWithoutResult(status -> {
+            registry.remember(key, new KnowledgeJobPO(), 8L, expiry);
+            nested.executeWithoutResult(inner -> {
+                assertThat(registry.write(key, lease -> { lease.version = 9L; return true; })).isTrue();
+                inner.setRollbackOnly();
+            });
+            assertThat(registry.read(key, lease -> lease.version)).contains(8L);
+        });
+        assertThat(registry.read(key, lease -> lease.version)).contains(8L);
+        org.mockito.Mockito.verify(connection).rollback(org.mockito.ArgumentMatchers.any(java.sql.Savepoint.class));
+        org.mockito.Mockito.verify(connection).commit();
+    }
+
     private long renew(CountDownLatch start) throws InterruptedException {
         start.await();
         long[] previous = new long[1];

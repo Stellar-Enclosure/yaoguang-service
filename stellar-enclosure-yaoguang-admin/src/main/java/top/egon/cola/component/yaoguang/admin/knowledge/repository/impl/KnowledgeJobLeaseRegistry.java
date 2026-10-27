@@ -1,7 +1,11 @@
 package top.egon.cola.component.yaoguang.admin.knowledge.repository.impl;
 
 import java.time.Instant;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
@@ -12,6 +16,7 @@ import top.egon.cola.component.yaoguang.admin.knowledge.domain.po.KnowledgeJobPO
 /** Process-local snapshots of successful claims; the database CAS remains the ownership authority. */
 final class KnowledgeJobLeaseRegistry {
     record Key(long tenantId, long jobId, long token) { }
+    private record Snapshot(long version, Instant expiresAt, boolean finished) { }
 
     static final class Lease {
         final KnowledgeJobPO claimed;
@@ -49,6 +54,16 @@ final class KnowledgeJobLeaseRegistry {
             lease.lock.lock();
             try {
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    private final Set<Object> laterSavepoints = Collections.newSetFromMap(new IdentityHashMap<>());
+
+                    @Override
+                    public void savepoint(Object savepoint) { laterSavepoints.add(savepoint); }
+
+                    @Override
+                    public void savepointRollback(Object savepoint) {
+                        if (!laterSavepoints.contains(savepoint)) { leases.remove(key, lease); }
+                    }
+
                     @Override
                     public void afterCompletion(int status) {
                         try {
@@ -85,18 +100,28 @@ final class KnowledgeJobLeaseRegistry {
         try {
             if (leases.get(key) != lease || lease.finished) { return false; }
             if (transactionActive() && !lease.enlisted) {
-                long originalVersion = lease.version;
-                Instant originalExpiry = lease.expiresAt;
+                Snapshot original = new Snapshot(lease.version, lease.expiresAt, lease.finished);
                 lease.enlisted = true;
                 try {
                     TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        private final Map<Object, Snapshot> savepoints = new IdentityHashMap<>();
+
+                        @Override
+                        public void savepoint(Object savepoint) {
+                            savepoints.put(savepoint, new Snapshot(lease.version, lease.expiresAt, lease.finished));
+                        }
+
+                        @Override
+                        public void savepointRollback(Object savepoint) {
+                            restore(lease, savepoints.getOrDefault(savepoint, original));
+                            savepoints.remove(savepoint);
+                        }
+
                         @Override
                         public void afterCompletion(int status) {
                             try {
                                 if (status != STATUS_COMMITTED) {
-                                    lease.version = originalVersion;
-                                    lease.expiresAt = originalExpiry;
-                                    lease.finished = false;
+                                    restore(lease, original);
                                 } else if (lease.finished) {
                                     leases.remove(key, lease);
                                 }
@@ -113,11 +138,18 @@ final class KnowledgeJobLeaseRegistry {
                 release = false;
             }
             boolean updated = action.apply(lease);
-            if (!updated || lease.finished && !lease.enlisted) { leases.remove(key, lease); }
+            if (!updated) { lease.finished = true; }
+            if (lease.finished && !lease.enlisted) { leases.remove(key, lease); }
             return updated;
         } finally {
             if (release) { lease.lock.unlock(); }
         }
+    }
+
+    private static void restore(Lease lease, Snapshot snapshot) {
+        lease.version = snapshot.version();
+        lease.expiresAt = snapshot.expiresAt();
+        lease.finished = snapshot.finished();
     }
 
     private static boolean transactionActive() {
