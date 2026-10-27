@@ -574,13 +574,13 @@ public interface KnowledgeRepository {
 
     /**
      * 中文说明：执行 claimNext 操作；具名语句 {@code selectClaimable} + {@code claimJob} 的端口，
-     * 以 {@code SELECT ... FOR UPDATE SKIP LOCKED LIMIT slots} 取出可认领行（{@code QUEUED}/{@code RETRY_WAIT} 且
+     * 以无锁候选查询和版本 CAS 取出可认领行（{@code QUEUED}/{@code RETRY_WAIT} 且
      * {@code next_attempt_at ≤ now}，或 {@code RUNNING} 但 {@code lease_expires_at ≤ now} 的失租约行），
      * 按 {@code next_attempt_at, id} 升序，并把每一行翻到 {@code RUNNING}、写入 {@code leaseOwner} 与
      * 单调递增的新 {@code leaseToken}（观察值 + 1）和 {@code leaseExpiresAt}；{@code slots} 至多返回这么多个作业，
      * 认领不成就返回空列表而不是伪造。返回的载体携带的 {@code leaseToken} 是该作业后续所有写回的唯一凭据。
      * English summary: Executes the claimNext operation, the port of the named statements {@code selectClaimable} plus
-     * {@code claimJob}: it takes claimable rows with {@code SELECT ... FOR UPDATE SKIP LOCKED LIMIT slots} (a {@code QUEUED}
+     * {@code claimJob}: it selects candidates without locks and claims them with a version CAS (a {@code QUEUED}
      * or {@code RETRY_WAIT} row whose {@code next_attempt_at ≤ now}, or a {@code RUNNING} row whose lease already expired),
      * ordered ascending by {@code next_attempt_at, id}, flips each to {@code RUNNING} and stores {@code leaseOwner}, the
      * monotonically advanced new {@code leaseToken} (observed value plus one) and {@code leaseExpiresAt}; it returns at most

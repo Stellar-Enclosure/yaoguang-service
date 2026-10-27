@@ -43,11 +43,8 @@
             update_user_id = #{et.updateUserId}, update_time = #{et.updateTime,jdbcType=TIMESTAMP}
         WHERE id = #{et.id} AND tenant_id = #{et.tenantId} AND deleted_at IS NULL AND version = #{MP_OPTLOCK_VERSION_ORIGINAL}
     </update>
-    <!-- Step 12 租约会话的四条具名语句：FOR UPDATE SKIP LOCKED 与「租约令牌 + 运行态 + 租约未过期」写回 CAS
-         无法由 Wrapper 表达（Spec §job claim）。租户与活跃谓词仍由受守卫边界与显式 tenant_id 双重把守。
-         The four Step 12 lease statements: FOR UPDATE SKIP LOCKED and the "lease token + running state + unexpired lease"
-         write-back CAS cannot be expressed by a Wrapper (Spec §job claim). Tenant and active-row predicates stay guarded
-         both by the boundary and by the explicit tenant_id. -->
+    <!-- 候选查询只提供可能过期的观察值，主库上的版本和租约 CAS 决定实际所有权。
+         Candidate reads may be stale; the primary's version and lease CAS determines ownership. -->
     <select id="selectClaimable" resultMap="KnowledgeJobResultMap">
         SELECT <include refid="columns"/> FROM yaoguang_knowledge_job
         WHERE deleted_at IS NULL AND (
@@ -56,7 +53,6 @@
         )
         ORDER BY next_attempt_at ASC, id ASC
         LIMIT #{slots}
-        FOR UPDATE SKIP LOCKED
     </select>
     <update id="claimJob">
         UPDATE yaoguang_knowledge_job SET status = 'RUNNING', lease_owner = #{leaseOwner}, lease_token = #{leaseToken},

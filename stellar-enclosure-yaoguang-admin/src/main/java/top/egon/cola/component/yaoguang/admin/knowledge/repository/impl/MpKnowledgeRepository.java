@@ -873,13 +873,13 @@ public class MpKnowledgeRepository implements KnowledgeRepository {
 
     /**
      * 中文说明：执行 claimNext 操作；具名语句 {@code selectClaimable} + {@code claimJob} 的端口。
-     * 先以 {@code FOR UPDATE SKIP LOCKED LIMIT slots} 锁定本轮候选（{@code next_attempt_at, id} 升序），
+     * 先查询本轮候选（{@code next_attempt_at, id} 升序，最多 {@code slots} 行），
      * 再逐行发起带观察态复核的认领 CAS：新 {@code lease_token} 取「观察值 + 1」使重启单调递增，租约时长取
      * {@code yaoguang.knowledge.lease}，
      * {@code lease_owner} 为本 JVM 实例身份；只有返回 1 的行才进入结果，因此认领不到就是少一行，
      * 绝不伪造。返回的载体携带刚写入的租约三列与推进后的 revision。
      * English summary: Executes the claimNext operation, the port of {@code selectClaimable} plus {@code claimJob}: the round's
-     * candidates are first locked with {@code FOR UPDATE SKIP LOCKED LIMIT slots} ascending by
+     * candidates are first read without locks, limited to {@code slots} and ordered by
      * {@code next_attempt_at, id}, then each row meets its own claim CAS re-asserting the observed state — the new
      * {@code lease_token} being "observed plus one" so a restart advances it monotonically, the lease taken from
      * {@code yaoguang.knowledge.lease} and
@@ -888,7 +888,7 @@ public class MpKnowledgeRepository implements KnowledgeRepository {
      * advanced revision.
      *
      * 用法 / Usage: {@code knowledgeRepository.claimNext(slots)}；<b>必须</b>在调用方 {@code gatewayTransactionManager}
-     * 事务内执行，行锁才在认领写回提交前一直持有；worker 只在有空闲槽位时认领，并且必须已在守卫上下文中恢复
+     * 事务内执行，确保认领写回与其他业务写入一起提交；候选可能来自滞后副本，CAS 失败的行留待后续轮询。worker 只在有空闲槽位时认领，并且必须已在守卫上下文中恢复
      * 可信租户与 actor——本方法没有租户入参。
      * @param slots 本次认领上限；claim bound for this round.
      * @return 已认领并持租约的作业载体列表；the claimed job carriers holding a lease.

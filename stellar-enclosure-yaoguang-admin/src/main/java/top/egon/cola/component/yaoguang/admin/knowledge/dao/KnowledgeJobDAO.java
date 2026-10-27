@@ -12,11 +12,11 @@ import java.util.List;
  * MyBatis-Plus mapper for knowledge jobs; inherits tenant-scoped active reads and versioned soft-delete.
  * 用法 / Usage: 仅声明 Spec §11.2 访问路径所需的具名类型化查询，通用 CRUD 一律经对应持久化仓储调用。
  * 除继承的通用方法外，本接口只承载 Step 12 租约会话所需的四条具名语句（{@code selectClaimable}、{@code claimJob}、
- * {@code heartbeatJob}、{@code finishJob}）：{@code FOR UPDATE SKIP LOCKED} 与「租约令牌 + 运行态 + 租约未过期」的
+ * {@code heartbeatJob}、{@code finishJob}）：候选查询与「租约令牌 + 运行态 + 租约未过期」的
  * 写回 CAS 无法由 {@code Wrapper} 表达，只能落在具名 SQL 上。写入实体参数一律命名 {@code et}，否则
  * {@code EgonColaOriginalSqlGuardInterceptor} 的 {@code WRITE_ID_MISMATCH} 与 MP 的租户/审计盖章都会失配。
  * Beyond the inherited generic methods this interface carries only the four lease statements Step 12 needs
- * ({@code selectClaimable}, {@code claimJob}, {@code heartbeatJob}, {@code finishJob}): {@code FOR UPDATE SKIP LOCKED} and the
+ * ({@code selectClaimable}, {@code claimJob}, {@code heartbeatJob}, {@code finishJob}): candidate selection and the
  * "lease token + running state + unexpired lease" write-back CAS cannot be expressed by a {@code Wrapper}, so they live in
  * named SQL. A write statement's entity parameter is always named {@code et}, otherwise both the starter's
  * {@code WRITE_ID_MISMATCH} check and MyBatis-Plus' tenant/audit stamping would miss.
@@ -24,22 +24,13 @@ import java.util.List;
 public interface KnowledgeJobDAO extends EgonColaMapper<KnowledgeJobPO> {
 
     /**
-     * 中文说明：锁定式取出本轮可认领的作业行——{@code QUEUED}/{@code RETRY_WAIT} 且 {@code next_attempt_at} 已到期，
-     * 或 {@code RUNNING} 但租约已过期（worker 崩溃后由后来者接管）；按 {@code next_attempt_at, id} 升序取至多
-     * {@code slots} 行，并以 {@code FOR UPDATE SKIP LOCKED} 让并发 worker 互相跳过已锁行而不排队等待。
-     * English summary: Locks out the rows claimable in this round — a {@code QUEUED} or {@code RETRY_WAIT} row whose
-     * {@code next_attempt_at} has come due, or a {@code RUNNING} row whose lease already expired (a crashed worker's job being
-     * taken over) — ascending by {@code next_attempt_at, id}, at most {@code slots} rows, with {@code FOR UPDATE SKIP LOCKED}
-     * so concurrent workers skip locked rows instead of queueing behind them.
-     *
-     * 用法 / Usage: 只由 {@code MpKnowledgeRepository.claimNext(int)} 调用，且必须与随后的 {@link #claimJob} 同事务，
-     * 行锁才在认领写回提交前一直持有；租户与活跃谓词由受守卫边界追加，本方法没有租户入参。
-     * Called only by {@code MpKnowledgeRepository.claimNext(int)} and, to hold the row lock until the claim write-back
-     * commits, inside the same transaction as {@link #claimJob}; tenant and active-row predicates come from the guarded
-     * boundary, so this method takes no tenant argument.
-     * @param now 本轮认领的时间基准；the claim clock for this round.
-     * @param slots 本轮认领上限（空闲槽位数），非负；claim bound for this round (free slots), non-negative.
-     * @return 候选作业行；the candidate job rows.
+     * 中文说明：无锁读取可能可认领的作业，按 next_attempt_at、id 升序取至多 slots 行。
+     * 候选可能来自滞后副本，只有随后的版本与租约 CAS 成功才算真正认领。
+     * English summary: Reads at most slots claim candidates without locking; a stale candidate becomes
+     * owned only when the subsequent version and lease CAS succeeds on the primary.
+     * @param now 本轮认领时间；the claim clock for this round.
+     * @param slots 本轮认领上限；the maximum candidate count.
+     * @return 可能可认领的作业；possibly claimable job rows.
      */
     List<KnowledgeJobPO> selectClaimable(@Param("now") Instant now, @Param("slots") int slots);
 

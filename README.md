@@ -43,6 +43,10 @@ export MAVEN_ARGS="${MAVEN_ARGS:-} -Dmaven.repo.local=$HOME/.m2/repository"
 
 The bootstrap installs parent/BOM models before building components and business starters in Maven reactor order. It compiles test sources and installs packages with runtime tests disabled. It never runs applications, databases, containers, browsers, or deploy.
 
+The job worker reads claim candidates without locks, then claims them with a primary-side version and lease CAS. A stale or contested candidate can be skipped until a later poll; a successful CAS is required before the worker receives it. This change alone does not enable read/write splitting for the service.
+
+`KnowledgeJobReadwritePostgresqlTest` is opt-in and creates then removes a random test table. Set `YAOGUANG_PG_READWRITE_IT=true` and `YAOGUANG_PG_TEST_CONFIG` to an absolute, owner-only properties file containing `primaryUrl`, `replicaUrl`, `username`, `password` and `database` for a dedicated physical primary/replica pair, then run `./mvnw -pl :stellar-enclosure-yaoguang-admin -Dtest=KnowledgeJobReadwritePostgresqlTest test`. The account must be allowed to inspect PostgreSQL cluster identity. The normal unit test run does not start or connect to a database.
+
 ## Application delivery (no package publication)
 
 This repository contains only the Yaoguang Admin application. Neither its aggregator POM nor the executable application is published to Maven Central or npm. Both inherit `maven.deploy.skip=true`, which the Central plugin also honors.

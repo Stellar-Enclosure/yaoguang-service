@@ -273,7 +273,7 @@ class KnowledgeJobWorkerTest {
         // 空闲槽多于可领行时按行封顶，而不是伪造出第三行。
         assertThat(fixture.jobs.claimAvailable(5)).hasSize(2);
         assertThat(fixture.store.unclaimedJobCount()).isZero();
-        // 三行都在 RUNNING 且未过期 ⇒ SKIP LOCKED 的可见结果集为空 ⇒ 再领一次仍然一行都没有。
+        // 三行都在 RUNNING 且未过期 ⇒ 无可认领候选 ⇒ 再领一次仍然一行都没有。
         assertThat(fixture.jobs.claimAvailable(2)).isEmpty();
 
         // 到期接管：同一行的令牌必须严格大于它自己的旧值，旧 worker 的迟到写回才必然 0 行。

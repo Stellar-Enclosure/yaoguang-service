@@ -133,11 +133,11 @@ public interface KnowledgeJobService {
 
     /**
      * 中文说明：执行 claimAvailable 操作：worker 侧的认领入口，只在有空闲槽位时被调用，
-     * 以 {@code slots} 为上限经 {@code FOR UPDATE SKIP LOCKED} 领取可运行作业，
+     * 以 {@code slots} 为上限经版本 CAS 领取可运行作业，
      * 返回的每个载体都已处于 {@code RUNNING} 并携带本次认领的单调递增租约令牌与到期时刻；
      * 无可认领作业时返回空列表而不是伪造一行。认领不开启长事务，也不在事务内做任何外部调用。
      * English summary: Executes the claimAvailable operation; the worker-side claim entry, called only when slots are free,
-     * taking runnable jobs under {@code FOR UPDATE SKIP LOCKED} bounded by {@code slots} and returning carriers that are
+     * taking runnable jobs through a version CAS bounded by {@code slots} and returning carriers that are
      * already {@code RUNNING} each with the monotonically advanced lease token and expiry acquired by this claim; when
      * nothing is claimable it returns an empty list rather than a fabricated row. Claiming opens no long transaction and
      * performs no external call inside one.

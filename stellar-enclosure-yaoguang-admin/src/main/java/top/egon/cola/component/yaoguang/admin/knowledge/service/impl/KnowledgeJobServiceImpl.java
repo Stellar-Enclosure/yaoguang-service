@@ -305,7 +305,7 @@ public class KnowledgeJobServiceImpl implements KnowledgeJobService {
     /**
      * 中文说明：执行 claimAvailable 操作；只在有空闲槽位时被调用，认领上限取 {@code slots} 与部署配置
      * {@code claim-size} 的较小值，因此“每次数据库 claim 不得超过可用槽”在配置与调用两侧同时成立。
-     * 返回的每个载体都已由仓储以 {@code FOR UPDATE SKIP LOCKED} 翻到 {@code RUNNING} 并携带本次认领的单调递增
+     * 返回的每个载体都已由仓储以版本 CAS 翻到 {@code RUNNING} 并携带本次认领的单调递增
      * 租约令牌；无可认领作业即返回空列表，绝不伪造一行。认领之后立刻用注册表查类型：注册表里没有该类型的
      * 实现时，本次认领当场以 {@code FAILED} + {@code KNOWLEDGE_STRATEGY_UNAVAILABLE} 收口（沿用同一个租约令牌
      * CAS，写不进去也只说明所有权已易手），并从返回集合中剔除——既不静默丢弃，也不留下永远无人认领的
@@ -313,7 +313,7 @@ public class KnowledgeJobServiceImpl implements KnowledgeJobService {
      * English summary: Executes the claimAvailable operation, called only while slots are free, the claim bound being the
      * smaller of {@code slots} and the deployed {@code claim-size} so "a database claim never exceeds the free slots" holds on
      * both the configuration and the call side. Every returned carrier has already been flipped to {@code RUNNING} by the
-     * repository under {@code FOR UPDATE SKIP LOCKED} and carries the monotonically advanced token of this claim; nothing
+     * repository through a version CAS and carries the monotonically advanced token of this claim; nothing
      * claimable answers an empty list and never a fabricated row. Right after claiming, the type is looked up in the registry:
      * when the registry holds no implementation for it, this very claim is closed as {@code FAILED} +
      * {@code KNOWLEDGE_STRATEGY_UNAVAILABLE} (through the same token CAS, a miss only meaning ownership already moved) and
