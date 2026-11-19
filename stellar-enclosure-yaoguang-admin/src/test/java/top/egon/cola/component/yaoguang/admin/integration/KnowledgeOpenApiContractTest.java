@@ -148,7 +148,7 @@ class KnowledgeOpenApiContractTest {
             WikiPageVO.class, LlmChannelVO.class, LlmModelVO.class);
 
     /** LLM 网关原生入口的合同来源 / where the native LLM entry-point contract is read from. */
-    private static final Path LLM_ENTRY_CONTROLLER = Path.of("..", "..", "yuheng-service").resolve("stellar-enclosure-yuheng-llm-gateway")
+    private static final Path LLM_ENTRY_CONTROLLER = Path.of("..", "..", "yuheng-service").resolve("stellar-enclosure-model-access-service")
             .resolve("src/main/java/top/egon/cola/component/yuheng/llm/proxy/controller/LlmApiController.java");
 
     private final KnowledgeService knowledgeService = mock(KnowledgeService.class);

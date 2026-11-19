@@ -7,11 +7,7 @@ spring:
   application:
     name: stellar-enclosure-yaoguang-admin
   profiles:
-    default: local
-  config:
-    import:
-      - optional:file:${UNIFIED_XINGYUAN_RUNTIME_DIR:target/local-unified-xingyuan}/env/stellar-enclosure-yaoguang-admin.properties
-      - optional:tianshu:application.yml
+    default: cloud-native
   autoconfigure:
     exclude:
       - org.redisson.spring.starter.RedissonAutoConfigurationV4
@@ -26,12 +22,12 @@ spring:
 
 server:
   ssl:
-    enabled: true
-    key-store: ${YAOGUANG_ADMIN_TLS_KEY_STORE}
-    key-store-type: PKCS12
-    key-store-password: ${YAOGUANG_ADMIN_TLS_KEY_STORE_PASSWORD}
+    enabled: false
+  http2:
+    enabled: false
+  forward-headers-strategy: none
   address: 0.0.0.0
-  port: ${YAOGUANG_ADMIN_PORT:8090}
+  port: ${YAOGUANG_ADMIN_PORT:8080}
   shutdown: graceful
 
 springdoc:
@@ -46,6 +42,10 @@ springdoc:
         - /api/v1/yaoguang/auth/bootstrap
 
 management:
+  server:
+    port: ${YAOGUANG_MANAGEMENT_PORT:8081}
+    ssl:
+      enabled: false
   endpoints:
     web:
       exposure:
@@ -57,6 +57,8 @@ management:
       show-details: when-authorized
 
 yaoguang:
+  public-http:
+    allowed-origins: ${YAOGUANG_PUBLIC_ORIGINS:}
   persistence:
     tenant-id: ${YAOGUANG_PERSISTENCE_TENANT_ID}
     identity-tenant-id: ${YAOGUANG_PERSISTENCE_IDENTITY_TENANT_ID}
@@ -164,6 +166,7 @@ egon:
                 namespace-code: ${YAOGUANG_CATALOG_NAMESPACE}
                 environment: ${DEPLOYMENT_ENV}
           authorization:
+            require-managed-transport: true
             endpoint: ${TIANQUAN_JIANSHEN_AUTHORIZATION_ENDPOINT}
             service-token:
               enabled: ${YAOGUANG_TIANQUAN_JIANSHEN_SERVICE_TOKEN_ENABLED:true}
@@ -213,59 +216,14 @@ egon:
               type: SINGLE
               data-source: yaoguang_0
               schema: public
-      rpc:
-        tls:
-          enabled: ${TIANQUAN_SHOUBING_ADMISSION_RPC_TLS_ENABLED:false}
-          development-plaintext: ${TIANQUAN_SHOUBING_ADMISSION_RPC_DEVELOPMENT_PLAINTEXT:${TIANSHU_RPC_DEVELOPMENT_PLAINTEXT:false}}
-          certificate-chain-path: ${TIANQUAN_SHOUBING_ADMISSION_RPC_CERTIFICATE_CHAIN_PATH:}
-          private-key-path: ${TIANQUAN_SHOUBING_ADMISSION_RPC_PRIVATE_KEY_PATH:}
-          trust-certificate-collection-path: ${TIANQUAN_SHOUBING_ADMISSION_RPC_TRUST_CERTIFICATE_COLLECTION_PATH:}
+      # ConfigData can read the immutable local baseline without enabling the HTTP delivery lifecycle.
       tianshu:
-        tenant-id: ${TIANSHU_TENANT_ID:}
-        enabled: ${TIANSHU_ENABLED:false}
-        biz-code: ${YAOGUANG_ADMIN_RESOURCE_BIZ_CODE:xingyuan}
-        env: ${DEPLOYMENT_ENV}
-        app-code: ${YAOGUANG_ADMIN_RESOURCE_APP_CODE:stellar-enclosure-yaoguang-admin}
-        max-config-bytes: ${TIANSHU_MAX_CONFIG_BYTES:1048576}
-        rpc:
-          target: ${TIANSHU_RPC_TARGET:dns:///tianshu-admin:19080}
-          load-balancing-policy: round_robin
-          tls:
-            enabled: ${TIANSHU_RPC_TLS_ENABLED:true}
-            development-plaintext: ${TIANSHU_RPC_DEVELOPMENT_PLAINTEXT:false}
-          auth:
-            runtime:
-              access-key: ${TIANSHU_RPC_RUNTIME_ACCESS_KEY:}
-              secret-key: ${TIANSHU_RPC_RUNTIME_SECRET_KEY:}
-            registry:
-              access-key: ${TIANSHU_RPC_REGISTRY_ACCESS_KEY:}
-              secret-key: ${TIANSHU_RPC_REGISTRY_SECRET_KEY:}
-            management:
-              access-key: ${TIANSHU_RPC_MANAGEMENT_ACCESS_KEY:}
-              secret-key: ${TIANSHU_RPC_MANAGEMENT_SECRET_KEY:}
-        redis:
-          username: ${TIANSHU_REDIS_USERNAME:}
-          enabled: true
-          mode: ${TIANSHU_REDIS_MODE:SINGLE}
-          host: ${TIANSHU_REDIS_HOST:127.0.0.1}
-          port: ${TIANSHU_REDIS_PORT:6379}
-          password: ${TIANSHU_REDIS_PASSWORD:}
-          database: ${TIANSHU_REDIS_DATABASE:0}
-        registry:
-          enabled: ${TIANSHU_REGISTRY_ENABLED:false}
-          http:
-            enabled: ${YAOGUANG_ADMIN_TIANSHU_REGISTRATION_ENABLED:false}
-            service-name: stellar-enclosure-yaoguang-admin
-            version: ${YAOGUANG_ADMIN_VERSION:0.0.1}
-            protocol: http
-            advertised-host: ${YAOGUANG_ADMIN_TIANSHU_ADVERTISED_HOST:127.0.0.1}
-            port: ${YAOGUANG_ADMIN_TIANSHU_ADVERTISED_PORT:0}
-            metadata:
-              yuheng.component: admin
+        enabled: false
+        delivery:
+          enabled: false
       yuheng:
         openapi:
           enabled: ${YAOGUANG_ADMIN_HTTP_OPENAPI_ENABLED:false}
-          publish-to-tianshu: ${YAOGUANG_ADMIN_HTTP_OPENAPI_PUBLISH_TO_TIANSHU:true}
           published-groups:
             - stellar-enclosure-yaoguang-admin
           biz-code: ${YAOGUANG_ADMIN_RESOURCE_BIZ_CODE:xingyuan}
@@ -273,23 +231,139 @@ egon:
           resource-uri: ${YAOGUANG_ADMIN_RESOURCE_URI:}
           artifact-version: ${YAOGUANG_ADMIN_VERSION:local}
           build-id: ${YAOGUANG_ADMIN_BUILD_ID:local}
-        reporting:
-          enabled: ${YAOGUANG_ADMIN_YUHENG_REPORTING_ENABLED:false}
-          admin-base-url: ${YAOGUANG_ADMIN_BASE_URL:}
-          biz-code: ${YAOGUANG_ADMIN_RESOURCE_BIZ_CODE:xingyuan}
-          application-code: ${YAOGUANG_ADMIN_RESOURCE_APP_CODE:stellar-enclosure-yaoguang-admin}
-          application-name: Yuheng Admin
-          env: ${DEPLOYMENT_ENV:local}
-          namespace: ${DEPLOYMENT_NAMESPACE:default}
-          artifact-version: ${YAOGUANG_ADMIN_VERSION:local}
-          build-id: ${YAOGUANG_ADMIN_BUILD_ID:local}
-          declared-hosts: ${YAOGUANG_ADMIN_DECLARED_HOSTS:127.0.0.1}
-          fail-fast: true
-          access-key: ${YUHENG_REPORT_ACCESS_KEY:}
-          secret-key: ${YUHENG_REPORT_SECRET_KEY:}
-          state-file: ${YUHENG_REPORT_STATE_FILE:}
 
 management.endpoint.health.group.readiness.include: ["readinessState", "gatewayAdminAuditReadiness"]
 
 mybatis-plus:
   mapper-locations: classpath*:mybatis/mapper/**/*.xml,classpath*:mapper/**/*.xml
+
+---
+# The deployment supplies this immutable mounted file and its exact scope/target identity.
+# Database, issuer/JWKS, credentials, auditing and ID authority remain local bootstrap inputs.
+spring:
+  config:
+    activate:
+      on-profile: cloud-native
+    import:
+      - tianshu-baseline:${YAOGUANG_TIANSHU_BASELINE_FILE:/var/run/tianshu/config/baseline.json}
+
+yaoguang:
+  id-authority:
+    redis:
+      config-file: ${YAOGUANG_ID_AUTHORITY_REDIS_CONFIG_FILE}
+
+egon:
+  cola:
+    platform:
+      tianquan:
+        shoubing:
+          projection:
+            required: true
+            jwks-file: ${YAOGUANG_PROJECTED_JWKS_FILE}
+            service-credentials-file: ${YAOGUANG_PROJECTED_SERVICE_CREDENTIALS_FILE}
+          service-client:
+            app-id: ${YAOGUANG_IDENTITY_APP_ID}
+            registration-id: ${YAOGUANG_IDENTITY_DEFAULT_REGISTRATION_ID}
+          # The deployment supplies the corresponding exact registry entries, plus tenant registrations.
+          authority:
+            bindings:
+              tenant-a:
+                transport-bindings:
+                  AUTHORITY_RESOLVE:
+                    binding-id: ${YAOGUANG_TENANT_A_STATE_BINDING_ID}
+                    version: ${YAOGUANG_TENANT_A_STATE_BINDING_VERSION}
+                  AUTHORITY_AUDIT:
+                    binding-id: ${YAOGUANG_TENANT_A_AUDIT_BINDING_ID}
+                    version: ${YAOGUANG_TENANT_A_AUDIT_BINDING_VERSION}
+              tenant-b:
+                transport-bindings:
+                  AUTHORITY_RESOLVE:
+                    binding-id: ${YAOGUANG_TENANT_B_STATE_BINDING_ID}
+                    version: ${YAOGUANG_TENANT_B_STATE_BINDING_VERSION}
+                  AUTHORITY_AUDIT:
+                    binding-id: ${YAOGUANG_TENANT_B_AUDIT_BINDING_ID}
+                    version: ${YAOGUANG_TENANT_B_AUDIT_BINDING_VERSION}
+              platform:
+                transport-bindings:
+                  AUTHORITY_RESOLVE:
+                    binding-id: ${YAOGUANG_PLATFORM_STATE_BINDING_ID}
+                    version: ${YAOGUANG_PLATFORM_STATE_BINDING_VERSION}
+                  AUTHORITY_AUDIT:
+                    binding-id: ${YAOGUANG_PLATFORM_AUDIT_BINDING_ID}
+                    version: ${YAOGUANG_PLATFORM_AUDIT_BINDING_VERSION}
+    component:
+      id:
+        enabled: true
+        redis:
+          enabled: true
+          env: ${STELLAR_SHARED_ID_ENV:${DEPLOYMENT_ENV}}
+          app: ${STELLAR_SHARED_ID_DOMAIN}
+          lease-duration: ${STELLAR_SHARED_ID_LEASE_DURATION:5m}
+          renew-interval: ${STELLAR_SHARED_ID_RENEW_INTERVAL:1m}
+      tianshu:
+        enabled: false
+        baseline:
+          file: ${YAOGUANG_TIANSHU_BASELINE_FILE:/var/run/tianshu/config/baseline.json}
+          scope:
+            tenant-id: ${TIANSHU_TENANT_ID}
+            biz-code: ${YAOGUANG_CONFIG_BIZ_CODE}
+            env: ${DEPLOYMENT_ENV}
+            app-code: ${YAOGUANG_CONFIG_APP_CODE}
+            resource-name: application.yml
+          target:
+            binding-id: ${YAOGUANG_CONFIG_TARGET_BINDING_ID}
+            binding-revision: ${YAOGUANG_CONFIG_TARGET_BINDING_REVISION}
+            cluster-id: ${CLUSTER_ID}
+            kubernetes-namespace: ${POD_NAMESPACE}
+            workload-uid: ${WORKLOAD_UID}
+            container-name: ${YAOGUANG_CONTAINER_NAME}
+        delivery:
+          enabled: false
+
+---
+# Opt in with both profiles only after the projected credentials, Pod token and exact token route exist.
+spring:
+  config:
+    activate:
+      on-profile: cloud-native & config-delivery
+
+egon:
+  cola:
+    platform:
+      tianquan:
+        shoubing:
+          transport:
+            bindings:
+              yaoguang-config-token:
+                version: ${YAOGUANG_CONFIG_TOKEN_BINDING_VERSION}
+                canonical-issuer: ${YAOGUANG_CONFIG_ISSUER}
+                canonical-endpoint: ${YAOGUANG_CONFIG_TOKEN_ENDPOINT}
+                resource: ${YAOGUANG_CONFIG_RESOURCE_URI}
+                registration-id: ${YAOGUANG_CONFIG_REGISTRATION_ID}
+                operation: TOKEN
+                method: POST
+                path: ${YAOGUANG_CONFIG_TOKEN_PATH}
+                namespace: ${YAOGUANG_CONFIG_TOKEN_NAMESPACE}
+                service: ${YAOGUANG_CONFIG_TOKEN_SERVICE}
+                port: ${YAOGUANG_CONFIG_TOKEN_PORT}
+                transport: HTTP
+    component:
+      tianshu:
+        enabled: true
+        delivery:
+          enabled: true
+          service-origin: ${YAOGUANG_TIANSHU_CONFIG_SERVICE_ORIGIN}
+          workload-token-file: ${YAOGUANG_WORKLOAD_TOKEN_FILE:/var/run/tianshu/identity/workload-token}
+          state-directory: ${YAOGUANG_CONFIG_STATE_DIRECTORY:/var/run/tianshu/state}
+          pod-uid: ${POD_UID}
+          registration-id: ${YAOGUANG_CONFIG_REGISTRATION_ID}
+          app-id: ${YAOGUANG_IDENTITY_APP_ID}
+          identity-tenant-id: ${YAOGUANG_CONFIG_IDENTITY_TENANT_ID}
+          expected-issuer: ${YAOGUANG_CONFIG_ISSUER}
+          canonical-audience: ${YAOGUANG_CONFIG_RESOURCE_URI}
+          request-timeout: ${YAOGUANG_CONFIG_REQUEST_TIMEOUT:15s}
+          poll-interval: ${YAOGUANG_CONFIG_POLL_INTERVAL:30s}
+          max-stale: ${YAOGUANG_CONFIG_MAX_STALE:5m}
+          allow-offline-start: ${YAOGUANG_CONFIG_ALLOW_OFFLINE_START:false}
+          # A real UTC expiry is supplied by deployment; no startup-generated lease or guessed TTL.
+          baseline-valid-until: ${YAOGUANG_CONFIG_BASELINE_VALID_UNTIL}

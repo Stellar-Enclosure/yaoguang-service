@@ -6,22 +6,29 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpSecurityObservationFilter;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpBearerAuthenticationFilter;
 import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpEndpointAuthenticationPolicy;
 import top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3BearerAuthenticationFilter;
 
 import java.io.IOException;
+import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +43,8 @@ import java.util.Map;
 @Configuration(value = "gatewayAdminSecurityConfiguration", proxyBeanMethods = false)
 @EnableMethodSecurity
 public class GatewayAdminSecurityConfiguration {
+    private static final String KNOWLEDGE_BASES = "/api/v1/yuheng/admin/knowledge-bases/**";
+    private static final String KNOWLEDGE_JOBS = "/api/v1/yuheng/admin/knowledge-jobs/**";
 
     /** Allows the management API to serve both Tianquan-Jianshen users and scoped publishers. */
     @Bean("gatewayAdminEndpointAuthenticationPolicy")
@@ -44,7 +53,7 @@ public class GatewayAdminSecurityConfiguration {
         return new IdpEndpointAuthenticationPolicy(
                 List.of(),
                 List.of(),
-                List.of("/api/v1/yuheng/admin/knowledge-bases/**", "/api/v1/yuheng/admin/knowledge-jobs/**"),
+                List.of(KNOWLEDGE_BASES, KNOWLEDGE_JOBS),
                 true
         );
     }
@@ -57,6 +66,52 @@ public class GatewayAdminSecurityConfiguration {
     @Bean("gatewayAdminServiceAuthorityFilter")
     public GatewayAdminServiceAuthorityFilter gatewayAdminServiceAuthorityFilter() {
         return new GatewayAdminServiceAuthorityFilter();
+    }
+
+    @Bean("yaoguangPublicCorsConfigurationSource")
+    CorsConfigurationSource yaoguangPublicCorsConfigurationSource(@Qualifier("environment") Environment environment) {
+        List<String> origins = Binder.get(environment)
+                .bind("yaoguang.public-http.allowed-origins", Bindable.listOf(String.class)).orElseGet(List::of);
+        boolean local = environment.matchesProfiles("local | test");
+        List<String> approved = origins.stream().map(origin -> exactOrigin(origin, local)).distinct().toList();
+        var business = new CorsConfiguration();
+        business.setAllowedOrigins(approved);
+        business.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE"));
+        business.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "Idempotency-Key"));
+        business.setExposedHeaders(List.of(HttpHeaders.LOCATION, HttpHeaders.RETRY_AFTER, "X-Egon-Request-Id"));
+        business.setAllowCredentials(false);
+        var permissionReads = new CorsConfiguration(business);
+        permissionReads.setAllowedMethods(List.of("GET"));
+        permissionReads.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION));
+
+        var routes = new UrlBasedCorsConfigurationSource();
+        routes.registerCorsConfiguration(KNOWLEDGE_BASES, business);
+        routes.registerCorsConfiguration(KNOWLEDGE_JOBS, business);
+        routes.registerCorsConfiguration("/api/v1/yaoguang/auth/bootstrap", permissionReads);
+        routes.registerCorsConfiguration("/api/v1/authorization/effective-permissions", permissionReads);
+        routes.registerCorsConfiguration("/api/v1/authorization/field-catalog", permissionReads);
+        routes.registerCorsConfiguration("/**", new CorsConfiguration());
+        return routes;
+    }
+
+    private static String exactOrigin(String value, boolean local) {
+        URI origin;
+        try {
+            origin = URI.create(value);
+        } catch (IllegalArgumentException malformed) {
+            throw new IllegalArgumentException("YAOGUANG_CORS_ORIGIN_INVALID");
+        }
+        String host = origin.getHost();
+        String authority = host + (origin.getPort() < 0 ? "" : ":" + origin.getPort());
+        boolean loopbackHttp = local && "http".equals(origin.getScheme()) && host != null
+                && List.of("localhost", "127.0.0.1", "[::1]").contains(host);
+        if (host == null || !"https".equals(origin.getScheme()) && !loopbackHttp || origin.getRawUserInfo() != null
+                || origin.getRawQuery() != null || origin.getRawFragment() != null || !origin.getRawPath().isEmpty()
+                || origin.getPort() == 0 || origin.getPort() > 65535
+                || !authority.equals(origin.getRawAuthority()) || !origin.toASCIIString().equals(value)) {
+            throw new IllegalArgumentException("YAOGUANG_CORS_ORIGIN_INVALID");
+        }
+        return value;
     }
 
     /**
@@ -74,6 +129,7 @@ public class GatewayAdminSecurityConfiguration {
     public SecurityFilterChain gatewayAdminSecurityFilterChain(
             HttpSecurity http,
             @Qualifier("jacksonObjectMapper") ObjectMapper objectMapper,
+            @Qualifier("yaoguangPublicCorsConfigurationSource") CorsConfigurationSource corsSource,
             @Qualifier("idpBearerAuthenticationFilter") ObjectProvider<IdpBearerAuthenticationFilter> idpFilters,
             @Qualifier("rbac3BearerAuthenticationFilter") ObjectProvider<Rbac3BearerAuthenticationFilter> rbac3Filters,
             @Qualifier("gatewayAdminServiceAuthorityFilter") ObjectProvider<GatewayAdminServiceAuthorityFilter> serviceAuthorityFilters,
@@ -85,7 +141,7 @@ public class GatewayAdminSecurityConfiguration {
                 serviceAuthorityFilters.getIfAvailable();
         http
                 .csrf(csrf -> csrf.disable())
-                .cors(Customizer.withDefaults())
+                .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(
                         SessionCreationPolicy.STATELESS
                 ))
@@ -162,7 +218,10 @@ public class GatewayAdminSecurityConfiguration {
             @Qualifier("idpStarterProperties") top.egon.cola.platform.tianquan.shoubing.starter.autoconfigure.IdpStarterProperties properties,
             @Qualifier("idpSecurityAuditReady") java.util.function.BooleanSupplier ready) {
         properties.validate();
-        if (!ready.getAsBoolean() || !properties.isMultiIssuerConfigured() || !environment.getProperty("server.ssl.enabled", Boolean.class, false)) {
+        if (!ready.getAsBoolean() || !properties.isMultiIssuerConfigured()
+                || environment.getProperty("server.ssl.enabled", Boolean.class, false)
+                || environment.getProperty("server.http2.enabled", Boolean.class, false)
+                || !"none".equalsIgnoreCase(environment.getProperty("server.forward-headers-strategy", "none"))) {
             throw new IllegalStateException("OAUTH_HOST_SECURITY_NOT_READY");
         }
         if (properties.getTrustedIssuers().values().stream().anyMatch(issuer -> !issuer.getIssuer().startsWith("https://") || !issuer.getJwksUri().startsWith("https://"))
