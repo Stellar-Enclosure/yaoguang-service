@@ -2,13 +2,17 @@ package top.egon.cola.component.yaoguang.admin.knowledge.scheduled;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
+import top.egon.cola.component.common.id.autoconfigure.IdGeneratorAutoConfiguration;
 import top.egon.cola.component.common.trace.TraceContext;
 import top.egon.cola.component.yaoguang.admin.config.GatewayPersistenceContextComponent;
 import top.egon.cola.component.yaoguang.admin.config.properties.KnowledgeProperties;
@@ -111,7 +115,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 @Validated
 @Service("knowledgeJobWorker")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 @ConditionalOnProperty(name = {"yaoguang.knowledge.enabled", "yaoguang.knowledge.worker-enabled"},
         havingValue = "true", matchIfMissing = false)
 public class KnowledgeJobWorker {
@@ -154,6 +158,13 @@ public class KnowledgeJobWorker {
     @Qualifier(KnowledgeProperties.BEAN_NAME)
     private final KnowledgeProperties knowledgeProperties;
 
+    @Value("${egon.cola.component.id.redis.require-lease:false}")
+    private final boolean managedIdLeaseRequired;
+
+    @Qualifier("top.egon.cola.component.common.id.autoconfigure.IdGeneratorAutoConfiguration")
+    private final ObjectProvider<IdGeneratorAutoConfiguration> managedIdAuthority;
+
+
     /**
      * 中文说明：一轮心跳周期的轮询：先在可信持久化上下文内续租在途作业，再按空闲槽认领并投递。
      * 顺序是刻意的——<b>续租先于认领</b>：若反过来，一次慢认领会把在途作业的续租窗口挤掉，
@@ -181,7 +192,7 @@ public class KnowledgeJobWorker {
      *
      * 用法 / Usage: 由 {@code @EnableScheduling}（{@code bootstrap/YaoguangAdminConfiguration}）驱动，
      * {@code fixedDelayString}/{@code initialDelayString} 都绑定 {@code yaoguang.knowledge.heartbeat}（默认 PT30S）；
-     * 运维只通过两个开关键控制它是否运行，没有独立的运行期守卫。
+     * 受管运行在进入调度处理前核验实际发号租约。
      * @throws IllegalStateException 上下文或注册表在运行期被替换为不可用状态；an unavailable context or registry at runtime.
      */
     @Scheduled(fixedDelayString = "${yaoguang.knowledge.heartbeat:PT30S}",
@@ -191,6 +202,7 @@ public class KnowledgeJobWorker {
             return;
         }
         try {
+            assertManagedIdLease();
             persistenceContext.call(null, () -> {
                 renewHeldLeases();
                 claimWithinFreeSlots();
@@ -233,6 +245,7 @@ public class KnowledgeJobWorker {
         if (slots <= 0) {
             return;
         }
+        assertManagedIdLease();
         List<KnowledgeJobBO> claimed = knowledgeJobService.claimAvailable(slots);
         if (claimed == null || claimed.isEmpty()) {
             return;
@@ -240,6 +253,12 @@ public class KnowledgeJobWorker {
         log.info("knowledge jobs claimed slots={} count={}", slots, claimed.size());
         for (KnowledgeJobBO job : claimed) {
             submit(job);
+        }
+    }
+
+    private void assertManagedIdLease() {
+        if (managedIdLeaseRequired) {
+            managedIdAuthority.getObject().assertRedisLeaseAvailable();
         }
     }
 
