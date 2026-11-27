@@ -26,6 +26,12 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- Match Yuheng Admin's Outbox version for the cross-service compatibility tests. -->
+            <dependency>
+                <groupId>top.egon</groupId>
+                <artifactId>stellar-enclosure-component-transactional-outbox-starter</artifactId>
+                <version>0.0.2-SNAPSHOT</version>
+            </dependency>
             <!-- The RAG starter publishes its document readers as optional, so admin owns the version. -->
             <dependency>
                 <groupId>org.springframework.ai</groupId>
