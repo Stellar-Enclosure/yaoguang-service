@@ -214,6 +214,8 @@ public class MpKnowledgeRepository implements KnowledgeRepository {
                 basePersistenceRepository.list(
                         new Page<KnowledgeBasePO>(page, bounded(size), false),
                         visibleBases(actorId)
+                                .orderByDesc(KnowledgeBasePO::getCreateTime)
+                                .orderByDesc(KnowledgeBasePO::getId)
                 )
         );
     }
@@ -1084,9 +1086,7 @@ public class MpKnowledgeRepository implements KnowledgeRepository {
         return Wrappers.<KnowledgeBasePO>lambdaQuery()
                 .and(scope -> scope.eq(KnowledgeBasePO::getOwnerActorId, actorId)
                         .or()
-                        .apply("members @> CAST({0} AS jsonb)", probe.toString()))
-                .orderByDesc(KnowledgeBasePO::getCreateTime)
-                .orderByDesc(KnowledgeBasePO::getId);
+                        .apply("members @> CAST({0} AS jsonb)", probe.toString()));
     }
 
     /**
