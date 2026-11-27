@@ -1,10 +1,10 @@
 include:
   - project: stellar-enclosure/ci-templates
-    ref: "16fb6436be62fc3956cf003a46f284d9f750447a"
+    ref: "33d62d38dcee2481cce8ae2c9047d7fcb65a7d98"
     file: /templates/java-service.yml
 
 variables:
-  STELLAR_CI_TEMPLATE_REF: "16fb6436be62fc3956cf003a46f284d9f750447a"
+  STELLAR_CI_TEMPLATE_REF: "33d62d38dcee2481cce8ae2c9047d7fcb65a7d98"
   STELLAR_MAVEN_SKIP_TESTS: "true"
   MAVEN_ARGS: "-Ppermission-producer -Dpermission.commit=$CI_COMMIT_SHA -Dpermission.buildId=gitlab-$CI_PIPELINE_ID"
   STELLAR_IMAGE: yaoguang-admin
