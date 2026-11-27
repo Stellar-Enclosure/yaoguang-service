@@ -20,6 +20,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.InvalidPathException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -28,6 +29,18 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
+import org.slf4j.MDC;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import top.egon.cola.component.common.mybatis.autoconfigure.EgonColaMybatisPlusProperties;
+import top.egon.cola.component.yaoguang.admin.config.GatewayPersistenceProperties;
+import top.egon.cola.platform.tianquan.shoubing.contract.ServiceTokenContext;
+import top.egon.cola.platform.tianquan.shoubing.starter.autoconfigure.IdpStarterProperties;
+import top.egon.cola.platform.tianquan.shoubing.starter.client.IdpServiceOAuth2Client;
+import top.egon.cola.platform.tianquan.shoubing.starter.client.IdpServiceTokenRequest;
+import top.egon.cola.platform.tianquan.shoubing.starter.client.IdpTransportBindingRegistry;
+import top.egon.cola.platform.tianquan.shoubing.starter.client.IdpTransportBindingVO;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 import top.egon.cola.component.common.core.exception.CommonException;
@@ -41,7 +54,7 @@ import top.egon.cola.component.yaoguang.admin.knowledge.service.KnowledgeModelCl
  * 只承担两件事：按知识库<b>冻结的 embedding alias</b> 取本地向量，以及按该知识库的 chat alias 做一次接地生成。
  * 出网对象是<b>同进程部署的企业 engine</b>（{@code POST {baseUrl}/v1/embeddings} 与
  * {@code POST {baseUrl}/v1/chat/completions}），凭据是 {@code knowledge-service} 的 SERVICE token：
- * 它<b>只</b>来自 {@code yaoguang.knowledge.model-client.service-token-ref} 指向的文件引用，
+ * 默认文件模式下它来自 {@code yaoguang.knowledge.model-client.service-token-ref} 指向的文件引用，
  * 解析时以 {@link Path#toRealPath()} 做包含性核对（拒绝空白、{@code ..} 穿越、符号链接逃逸、非普通文件、
  * 超长内容），解析值与引用名都不写日志、不进错误、不进响应，因此代码里永远没有字面量令牌。
  * 本类<b>不</b>引入任何厂商 SDK、<b>不</b>新增 Maven 依赖，只用 JDK 原生 {@link HttpClient}（就地惰性构建、
@@ -53,7 +66,7 @@ import top.egon.cola.component.yaoguang.admin.knowledge.service.KnowledgeModelCl
  * <b>frozen embedding alias</b> and perform one grounded generation through its chat alias. The egress target is the
  * <b>independently deployed Yuheng LLM Gateway</b> ({@code POST {baseUrl}/v1/embeddings} and
  * {@code POST {baseUrl}/v1/chat/completions}) authenticated with the {@code knowledge-service} SERVICE token, which
- * comes <b>only</b> from the file reference in {@code yaoguang.knowledge.model-client.service-token-ref} and is resolved
+ * in the default FILE mode comes from the file reference in {@code yaoguang.knowledge.model-client.service-token-ref} and is resolved
  * under a {@link Path#toRealPath()} containment check (a blank reference, a {@code ..} traversal, a symlink escape, a
  * non-regular file or an oversized value all refuse; neither the value nor the reference name ever reaches a log, an
  * error or a response, so no literal token exists anywhere in the code). This class pulls in <b>no</b> vendor SDK and
@@ -62,6 +75,10 @@ import top.egon.cola.component.yaoguang.admin.knowledge.service.KnowledgeModelCl
  * read under the {@code yaoguang.knowledge.model-client.max-response-bytes} ceiling (Content-Length pre-checked, then
  * {@code readNBytes(ceiling + 1)}), and an oversized, empty or non-object document is a 503 that never echoes upstream
  * text.
+ *
+ * 显式 {@code MANAGED_OAUTH} 模式使用原生租户 SERVICE Client 的缓存与刷新，并在换票前冻结部署的精确内部路径。
+ * Explicit {@code MANAGED_OAUTH} uses the native tenant SERVICE client cache and renewal with a fixed deployment route
+ * selected before token acquisition. The installed persistence tenant must match the current trusted context.
  *
  * 用法 / Usage: 由 {@code DocumentIngestionStrategy}（按批次 ≤ 64）与 Step 13 的检索实现以限定名
  * {@code knowledgeModelClientServiceImpl} 注入；两个方法都在数据库事务与锁之外调用，本类也不开任何事务。
@@ -90,7 +107,7 @@ import top.egon.cola.component.yaoguang.admin.knowledge.service.KnowledgeModelCl
 @Slf4j
 @Validated
 @Service("knowledgeModelClientServiceImpl")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class KnowledgeModelClientServiceImpl implements KnowledgeModelClientService {
 
     /** 中文说明：{@code yaoguang.knowledge.model-client} 配置载体由 {@code @EnableConfigurationProperties} 注册，bean 名即 {@code prefix-全限定类名}。 English summary: the {@code yaoguang.knowledge.model-client} holder is registered by {@code @EnableConfigurationProperties}, whose generated bean name is {@code prefix-FQCN}. */
@@ -151,6 +168,27 @@ public class KnowledgeModelClientServiceImpl implements KnowledgeModelClientServ
     @Qualifier("jacksonObjectMapper")
     private final ObjectMapper objectMapper;
 
+    @Qualifier("idpServiceOAuth2Client")
+    private final ObjectProvider<IdpServiceOAuth2Client> serviceClients;
+
+    @Qualifier("idpTransportBindingRegistry")
+    private final ObjectProvider<IdpTransportBindingRegistry> transportBindings;
+
+    @Qualifier("idpStarterProperties")
+    private final ObjectProvider<IdpStarterProperties> identities;
+
+    @Qualifier(GatewayPersistenceProperties.BEAN_NAME)
+    private final ObjectProvider<GatewayPersistenceProperties> persistence;
+
+    @Qualifier("egon.cola.component.mybatis-plus-top.egon.cola.component.common.mybatis.autoconfigure.EgonColaMybatisPlusProperties")
+    private final ObjectProvider<EgonColaMybatisPlusProperties> mybatisProperties;
+
+    /** Preserves direct construction for the original file-token contract. */
+    public KnowledgeModelClientServiceImpl(KnowledgeModelClientProperties properties,
+            KnowledgeRepository repository, ObjectMapper mapper) {
+        this(properties, repository, mapper, null, null, null, null, null);
+    }
+
     /**
      * 中文说明：执行 embed 操作；顺序固定为「读知识库权威行 → 复核冻结的 embedding alias/空间/维度 →
      * 解析 SERVICE token → 有界出网 → 逐条硬校验向量」，任何一步不成立都以
@@ -174,8 +212,8 @@ public class KnowledgeModelClientServiceImpl implements KnowledgeModelClientServ
      * @return 返回 与入参同序、每条长度为期望维度的向量列表；returns the vectors in input order, each exactly the expected width.
      */
     /**
-     * 中文说明：通过现有受信任 Gateway 根读取模型策略，凭据仍仅从部署文件解析。
-     * English summary: Reads model policy from the trusted gateway root using only the deployed token file.
+     * 中文说明：通过现有受信任 Gateway 根读取模型策略，采用显式部署的凭据模式。
+     * English summary: Reads model policy from the trusted gateway root under the configured credential contract.
      */
     @Override
     public List<KnowledgeModelPolicyDTO> describeModels(List<String> modelKeys) {
@@ -184,12 +222,8 @@ public class KnowledgeModelClientServiceImpl implements KnowledgeModelClientServ
                 || keys.stream().anyMatch(key -> key == null || !key.matches("[a-z0-9][a-z0-9-]{0,63}"))) {
             throw new CommonException(422, VALIDATION_FAILED_STATUS, "The selected model aliases are invalid");
         }
-        URI target = URI.create(endpoint("v1/model-policies", "policy", null, null)
-                + "?model=" + String.join("&model=", keys));
-        HttpRequest request = HttpRequest.newBuilder(target).timeout(readTimeout())
-                .header("Accept", "application/json")
-                .header("Authorization", "Bearer " + resolveServiceToken(null, "policy", null))
-                .GET().build();
+        HttpRequest request = authorizedRequest("v1/model-policies", "GET",
+                "?model=" + String.join("&model=", keys), "policy", null, null).GET().build();
         try {
             HttpResponse<InputStream> response = httpClient().send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body()) {
@@ -342,14 +376,9 @@ public class KnowledgeModelClientServiceImpl implements KnowledgeModelClientServ
             log.warn("knowledge {} request over ceiling kb={} alias={} bytes={}", capability, kbId, alias, payload.length);
             throw unavailable("The model request exceeds the configured byte ceiling");
         }
-        String token = resolveServiceToken(kbId, capability, alias);
-        URI endpoint = endpoint(pathSuffix, capability, kbId, alias);
-        HttpRequest request = HttpRequest.newBuilder(endpoint)
-                .timeout(readTimeout())
+        HttpRequest request = authorizedRequest(pathSuffix, "POST", "", capability, kbId, alias)
                 .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
                 .header("X-Egon-Llm-Egress-Policy", egressPolicy)
-                .header("Authorization", "Bearer " + token)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
                 .build();
         log.info("knowledge {} egress kb={} alias={} bytes={}", capability, kbId, alias, payload.length);
@@ -484,6 +513,61 @@ public class KnowledgeModelClientServiceImpl implements KnowledgeModelClientServ
             throw unavailable("The generation response returned no assistant text");
         }
         return answer;
+    }
+
+    /** Selects the explicit credential contract and freezes a managed destination before token acquisition. */
+    private HttpRequest.Builder authorizedRequest(String pathSuffix, String method, String query,
+            String capability, String kbId, String alias) {
+        URI canonical = endpoint(pathSuffix, capability, kbId, alias);
+        if (modelClientProperties.getTokenMode() == KnowledgeModelClientProperties.TokenModeEnum.FILE) {
+            return HttpRequest.newBuilder(URI.create(canonical + query)).timeout(readTimeout())
+                    .header("Accept", "application/json")
+                    .header("Authorization", "Bearer " + resolveServiceToken(kbId, capability, alias));
+        }
+        try {
+            modelClientProperties.requireUsable();
+            if (serviceClients == null || transportBindings == null || identities == null
+                    || persistence == null || mybatisProperties == null || !"https".equals(canonical.getScheme())) {
+                throw new IllegalStateException("MANAGED_MODEL_IDENTITY_REQUIRED");
+            }
+            var tenant = persistence.getObject();
+            String currentTenant = MDC.get(mybatisProperties.getObject().getTenantId().getMdcKey());
+            if (tenant.getTenantId() == null || tenant.getIdentityTenantId() == null
+                    || !tenant.getTenantId().toString().equals(currentTenant)) {
+                throw new IllegalStateException("MANAGED_MODEL_TENANT_REQUIRED");
+            }
+            String identityTenant = tenant.getIdentityTenantId().toString();
+            var identity = identities.getObject().getServiceClient();
+            String registration = modelClientProperties.getServiceRegistrationId();
+            if (!registration.equals(identity.registrationIdForTenant(identityTenant))) {
+                throw new IllegalStateException("MANAGED_MODEL_REGISTRATION_MISMATCH");
+            }
+            Set<String> required = Set.of("GET".equals(method) ? "yuheng:llm:read" : "yuheng:llm:invoke");
+            if (!modelClientProperties.getScopes().containsAll(required)) {
+                throw new IllegalStateException("MANAGED_MODEL_SCOPE_REQUIRED");
+            }
+            var request = new IdpServiceTokenRequest(registration, identity.getAppId(),
+                    modelClientProperties.getResourceUri(), ServiceTokenContext.TENANT, identityTenant, required);
+            var client = serviceClients.getObject();
+            var key = client.authorizationKey(request);
+            URI issuer = URI.create(key.issuer());
+            // Freeze the exact RESOURCE route before the native OAuth client may obtain a token.
+            var bound = transportBindings.getObject().select(issuer, canonical, request.audience(), registration,
+                    IdpTransportBindingVO.Operation.RESOURCE, method).orElseThrow();
+            OAuth2AccessToken token = client.authorizeBounded(request, issuer.toString(), readTimeout());
+            if (token == null || token.getExpiresAt() == null || !token.getExpiresAt().isAfter(Instant.now())
+                    || !OAuth2AccessToken.TokenType.BEARER.equals(token.getTokenType())
+                    || token.getScopes() == null || !token.getScopes().containsAll(required)
+                    || token.getTokenValue() == null || token.getTokenValue().length() > MAX_TOKEN_CHARACTERS
+                    || !token.getTokenValue().matches("[A-Za-z0-9._~+/-]+=*")) {
+                throw new IllegalStateException("MANAGED_MODEL_TOKEN_UNAVAILABLE");
+            }
+            return HttpRequest.newBuilder(URI.create(bound.physicalUri() + query))
+                    .version(HttpClient.Version.HTTP_1_1).timeout(readTimeout())
+                    .header("Accept", "application/json").header("Authorization", "Bearer " + token.getTokenValue());
+        } catch (RuntimeException unavailableIdentity) {
+            throw unresolvableToken(kbId, capability, alias);
+        }
     }
 
     /**

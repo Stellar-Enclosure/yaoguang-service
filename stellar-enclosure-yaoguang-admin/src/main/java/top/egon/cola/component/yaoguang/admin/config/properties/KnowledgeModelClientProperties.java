@@ -14,6 +14,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
+import java.net.URI;
+import java.util.Set;
 
 /**
  * 中文说明：{@code KnowledgeModelClientProperties} 是知识面调用企业 engine 的边界配置
@@ -78,6 +80,25 @@ public class KnowledgeModelClientProperties {
     @Pattern(regexp = "^[A-Za-z0-9][A-Za-z0-9._~-]{0,255}$")
     private String serviceTokenRef;
 
+    /** Selects the existing file contract or the explicitly configured native OAuth client. */
+    public enum TokenModeEnum { FILE, MANAGED_OAUTH }
+
+    @NotNull
+    @Builder.Default
+    private TokenModeEnum tokenMode = TokenModeEnum.FILE;
+
+    @Size(max = 128)
+    @Pattern(regexp = "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+    private String serviceRegistrationId;
+
+    /** Canonical HTTPS audience, independently bound to each managed physical destination. */
+    private URI resourceUri;
+
+    @NotNull
+    @Size(max = 2)
+    @Builder.Default
+    private Set<@Pattern(regexp = "yuheng:llm:(read|invoke)") String> scopes = Set.of();
+
     /** 中文说明：连接超时（Spec 请求限额：连接 3s），必须为正；它与 {@link #readTimeout} 一起构成有界 deadline，绝不无限等待。 English summary: the connect timeout (Spec request limit: 3s to connect), required positive; together with {@link #readTimeout} it forms the bounded deadline that never waits indefinitely. */
     @NotNull
     @Builder.Default
@@ -115,7 +136,17 @@ public class KnowledgeModelClientProperties {
             throw new IllegalStateException(MISSING_BASE_URL_CODE
                     + ": yaoguang.knowledge.model-client.base-url is mandatory and has no default");
         }
-        if (serviceTokenRef == null || serviceTokenRef.isBlank()) {
+        if (tokenMode == TokenModeEnum.MANAGED_OAUTH) {
+            if (serviceRegistrationId == null || serviceRegistrationId.isBlank()
+                    || serviceTokenRef != null && !serviceTokenRef.isBlank()
+                    || resourceUri == null || !"https".equals(resourceUri.getScheme()) || resourceUri.getHost() == null
+                    || resourceUri.getRawUserInfo() != null || resourceUri.getRawQuery() != null
+                    || resourceUri.getRawFragment() != null || !resourceUri.normalize().equals(resourceUri)
+                    || scopes == null || scopes.isEmpty()
+                    || !Set.of("yuheng:llm:read", "yuheng:llm:invoke").containsAll(scopes)) {
+                throw new IllegalStateException("KNOWLEDGE_MODEL_CLIENT_MANAGED_OAUTH_INVALID");
+            }
+        } else if (tokenMode != TokenModeEnum.FILE || serviceTokenRef == null || serviceTokenRef.isBlank()) {
             throw new IllegalStateException(MISSING_TOKEN_REF_CODE
                     + ": yaoguang.knowledge.model-client.service-token-ref is mandatory and has no default");
         }
