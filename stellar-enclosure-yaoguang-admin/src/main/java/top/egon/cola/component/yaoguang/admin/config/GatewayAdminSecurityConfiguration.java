@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -51,7 +52,7 @@ public class GatewayAdminSecurityConfiguration {
     public IdpEndpointAuthenticationPolicy
             gatewayAdminEndpointAuthenticationPolicy() {
         return new IdpEndpointAuthenticationPolicy(
-                List.of(),
+                List.of("/actuator/prometheus"),
                 List.of(),
                 List.of(KNOWLEDGE_BASES, KNOWLEDGE_JOBS),
                 true
@@ -147,6 +148,7 @@ public class GatewayAdminSecurityConfiguration {
                 ))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exceptions -> exceptions
