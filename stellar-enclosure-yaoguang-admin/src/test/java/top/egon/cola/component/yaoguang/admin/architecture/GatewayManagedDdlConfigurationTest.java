@@ -198,7 +198,7 @@ class GatewayManagedDdlConfigurationTest {
     }
 
     @Test
-    @DisplayName("受管DDL只覆盖组件扩展点名且开关必须显式打开")
+    @DisplayName("受管DDL只覆盖组件扩展点名并允许只读运行校验")
     void configurationOverridesOnlyTheComponentExtensionPoint() {
         List<Bean> beans = new ArrayList<>();
         List<ConditionalOnProperty> conditions = new ArrayList<>();
@@ -210,9 +210,7 @@ class GatewayManagedDdlConfigurationTest {
         }
         assertThat(beans).hasSize(1);
         assertThat(beans.get(0).value()).containsExactly("egonColaShardingLogicalDataSourceFactory");
-        assertThat(conditions.get(0).prefix()).isEqualTo("yaoguang.persistence");
-        assertThat(conditions.get(0).name()).containsExactly("managed-ddl-enabled");
-        assertThat(conditions.get(0).havingValue()).isEqualTo("true");
+        assertThat(conditions).containsExactly((ConditionalOnProperty) null);
         assertThat(GatewayManagedDdlConfiguration.class.getAnnotation(Configuration.class).proxyBeanMethods())
                 .isFalse();
     }

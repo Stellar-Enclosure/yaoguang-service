@@ -3,6 +3,7 @@ package top.egon.cola.component.yaoguang.admin.config;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -38,7 +39,7 @@ import java.util.Arrays;
  * 与 Admin 职责不符时直接拒绝启动。
  */
 @Slf4j
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 @Configuration(value = "gatewayPersistenceConfiguration", proxyBeanMethods = false)
 @EnableConfigurationProperties(GatewayPersistenceProperties.class)
 public class GatewayPersistenceConfiguration implements SmartInitializingSingleton {
@@ -85,12 +86,12 @@ public class GatewayPersistenceConfiguration implements SmartInitializingSinglet
 
     /**
      * 中文说明：注册部署身份与 MDC 上下文组件，并在此校验部署身份与 Admin 角色是否一致：Admin 是唯一持有受管 DDL
-     * 职责的进程，{@code managed-ddl-enabled} 必须为真且必须与组件侧
+     * 职责的进程；迁移进程打开 {@code managed-ddl-enabled}，运行进程关闭它且必须与组件侧
      * {@code egon.cola.component.mybatis-plus.ddl.enabled} 同开同关。放在这个无条件 bean 方法里，是因为条件化 bean
      * 可能整体退场，从而让角色校验被静默跳过。
      * English summary: Registers the deployment identity plus MDC context component and validates here that the
      * deployment identity matches the Admin role: Admin is the only process owning managed DDL, so
-     * {@code managed-ddl-enabled} must be true and must agree switch-for-switch with the component's
+     * migration enables managed DDL and runtime disables it; the switch must agree with the component's
      * {@code egon.cola.component.mybatis-plus.ddl.enabled}. The check lives in this unconditional bean method because a
      * conditional bean could back off entirely and silently skip the role validation.
      *
@@ -110,9 +111,6 @@ public class GatewayPersistenceConfiguration implements SmartInitializingSinglet
         }
         if (managedDdlEnabled.booleanValue() != mybatisPlusProperties.getDdl().isEnabled()) {
             throw new EgonColaMybatisPlusConfigurationException("MANAGED_DDL_FLAG_CONFLICT");
-        }
-        if (!managedDdlEnabled) {
-            throw new EgonColaMybatisPlusConfigurationException("MANAGED_DDL_ROLE_MISMATCH");
         }
         return new GatewayPersistenceContextComponent(persistenceProperties, mybatisPlusProperties);
     }

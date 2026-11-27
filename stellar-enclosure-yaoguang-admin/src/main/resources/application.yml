@@ -177,6 +177,7 @@ egon:
                 namespace-code: ${YAOGUANG_CATALOG_NAMESPACE}
                 environment: ${DEPLOYMENT_ENV}
           authorization:
+            fetch-timeout: 5s
             require-managed-transport: true
             endpoint: ${TIANQUAN_JIANSHEN_AUTHORIZATION_ENDPOINT}
             service-token:
@@ -184,6 +185,8 @@ egon:
               resource-uri: ${YAOGUANG_TIANQUAN_JIANSHEN_SERVICE_TOKEN_RESOURCE_URI}
               scopes: ${YAOGUANG_TIANQUAN_JIANSHEN_SERVICE_TOKEN_SCOPES}
     component:
+      transactional-outbox:
+        enabled: false
       cache:
         enabled: false
       mybatis-plus:

@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.LinkedHashMap;
@@ -26,12 +27,12 @@ import top.egon.cola.component.common.mybatis.sharding.bootstrap.EgonColaShardin
 
 /**
  * 中文说明：{@code GatewayManagedDdlConfiguration} 提供的组件扩展点实现：在组件已经建好物理连接池并校验过 YAML 之后、
- * 逻辑数据源创建<b>之前</b>，先把受管 DDL 跑完，只有全部目标成功才把创建逻辑数据源的工作交回组件原厂的
+ * 逻辑数据源创建<b>之前</b>，按进程职责执行迁移或只读校验，只有全部目标成功才把创建逻辑数据源的工作交回组件原厂的
  * {@link YamlShardingSphereDataSourceFactory}。拓扑不重新发明：再次调用组件 {@link EgonColaShardingTopologyValidator}
  * 得到同一份 profiles/schema/fingerprint，因此绝不自行拼接 hash 算法，也不复制 bootstrapper。
  * English summary: The component extension point contributed by {@code GatewayManagedDdlConfiguration}: once the component
  * has built the physical pools and validated the YAML, and <b>before</b> the logical datasource exists, the managed DDL is
- * executed to completion and only then is logical-datasource creation handed back to the component's own
+ * executed by migration credentials or verified read-only by runtime credentials before logical-datasource creation uses the component's own
  * {@link YamlShardingSphereDataSourceFactory}. The topology is never re-derived locally — the component
  * {@link EgonColaShardingTopologyValidator} is invoked again to obtain the same profiles/schema/fingerprint, so no
  * fingerprint hashing algorithm is reinvented and no bootstrapper copy is made.
@@ -62,16 +63,29 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
 
     @Override
     public DataSource create(Map<String, DataSource> physical, byte[] yaml) throws Exception {
+        byte[] prepared = prepareSchema(physical, yaml);
+        return YamlShardingSphereDataSourceFactory.createDataSource(physical, prepared);
+    }
+
+    /** Uses the same manifests for the one-shot migration and read-only runtime verification. */
+    public byte[] prepareSchema(Map<String, DataSource> physical, byte[] yaml) throws SQLException {
         // 期望版本/摘要先于拓扑与任何连接动作校验：配置错配是部署错误，不该表现为一次半途而废的 DDL 尝试。
         // The expected version/checksum is checked before the topology and any connection work: a mis-deployment is a
         // configuration error and must not surface as a half-executed DDL attempt.
         EgonColaDdlManifestBO manifest = readManifest();
         requireExpectedScript(manifest);
         var topology = topologyValidator.validate(shardingProperties, yaml);
-        ddlRunner.run(targets(physical, topology.fingerprint(), topology.schemas(), manifest)).stream()
-                .filter(result -> EgonColaDdlResult.StatusEnum.APPLIED.equals(result.status()))
-                .forEach(result -> log.info("managed ddl applied alias={} schema={} version={}",
-                        result.alias(), result.schema(), result.version()));
+        var targets = targets(physical, topology.fingerprint(), topology.schemas(), manifest);
+        if (Boolean.TRUE.equals(persistenceProperties.getManagedDdlEnabled())) {
+            ddlRunner.run(targets).stream()
+                    .filter(result -> EgonColaDdlResult.StatusEnum.APPLIED.equals(result.status()))
+                    .forEach(result -> log.info("managed ddl applied alias={} schema={} version={}",
+                            result.alias(), result.schema(), result.version()));
+        } else {
+            for (var target : targets) {
+                verifyInstalledSchema(target);
+            }
+        }
         if (shardingProperties.getMode() == EgonColaShardingProperties.ModeEnum.SHARDING_READWRITE) {
             var primaries = new LinkedHashMap<String, EgonColaShardingProperties.PhysicalDataSourceProperties>();
             shardingProperties.getDataSources().stream()
@@ -80,11 +94,53 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
             EgonColaManagedDdlInitializer.awaitReplicaReplay(shardingProperties.getDataSources(), primaries,
                     physical, topologyReadyTimeout);
         }
-        return YamlShardingSphereDataSourceFactory.createDataSource(physical, topology.yaml());
+        return topology.yaml();
+    }
+
+    /** Runtime credentials only read history; a pending, changed or foreign schema must be migrated separately. */
+    static void verifyInstalledSchema(EgonColaDdlTargetBO target) throws SQLException {
+        try (var connection = target.dataSource().getConnection()) {
+            connection.setReadOnly(true);
+            connection.setAutoCommit(false);
+            try (var statement = connection.prepareStatement(
+                    "SELECT script,type,version,checksum,route_fingerprint,tenant_id FROM "
+                            + target.getDdlGenerator().getDdlHistory() + " ORDER BY version")) {
+                statement.setQueryTimeout(30);
+                try (var rows = statement.executeQuery()) {
+                    int installed = 0;
+                    String latestFingerprint = null;
+                    while (rows.next()) {
+                        if (installed >= target.manifest().scripts().size()) {
+                            throw new IllegalStateException("SCHEMA_HISTORY_MISMATCH");
+                        }
+                        var script = target.manifest().scripts().get(installed++);
+                        String fingerprint = rows.getString(5);
+                        if (!script.path().equals(rows.getString(1)) || !"SQL".equals(rows.getString(2))
+                                || !script.version().equals(rows.getString(3))
+                                || !script.sha256().equals(rows.getString(4)) || rows.getLong(6) != 0
+                                || !(target.routeFingerprint().equals(fingerprint)
+                                    || target.compatibleRouteFingerprints().contains(fingerprint))) {
+                            throw new IllegalStateException("SCHEMA_HISTORY_MISMATCH");
+                        }
+                        latestFingerprint = fingerprint;
+                    }
+                    if (installed != target.manifest().scripts().size()
+                            || !target.routeFingerprint().equals(latestFingerprint)) {
+                        throw new IllegalStateException("SCHEMA_MIGRATION_REQUIRED");
+                    }
+                }
+            } finally {
+                connection.rollback();
+            }
+        }
     }
 
     private EgonColaDdlManifestBO readManifest() {
-        try (InputStream manifestStream = getClass().getClassLoader().getResourceAsStream(MANIFEST_RESOURCE)) {
+        return readManifest(MANIFEST_RESOURCE);
+    }
+
+    private EgonColaDdlManifestBO readManifest(String resource) {
+        try (InputStream manifestStream = getClass().getClassLoader().getResourceAsStream(resource)) {
             if (manifestStream == null) {
                 throw new EgonColaMybatisPlusConfigurationException("DDL_MANIFEST_MISSING");
             }
@@ -116,6 +172,9 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
             }
             targets.add(new EgonColaDdlTargetBO(dataSource.name(), schema,
                     EgonColaDdlTargetBO.RoleEnum.SHARD, physicalDataSource, manifest, routeFingerprint));
+            targets.add(new EgonColaDdlTargetBO(dataSource.name(), "egon_outbox",
+                    EgonColaDdlTargetBO.RoleEnum.MASTER_DATA, physicalDataSource,
+                    readManifest("db/egon-outbox-mp/manifest.json"), routeFingerprint));
         }
         if (targets.isEmpty()) {
             throw new EgonColaMybatisPlusConfigurationException("DDL_PRIMARY_TARGET_UNRESOLVED");

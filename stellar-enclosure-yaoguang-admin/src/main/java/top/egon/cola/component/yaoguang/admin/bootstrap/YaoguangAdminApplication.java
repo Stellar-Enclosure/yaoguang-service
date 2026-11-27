@@ -21,6 +21,10 @@ import top.egon.cola.component.common.mybatis.autoconfigure.EgonColaMybatisPlusP
 public class YaoguangAdminApplication {
 
     public static void main(String[] args) {
+        if (args.length > 0 && "migrate-only".equals(args[0])) {
+            top.egon.cola.component.yaoguang.admin.config.GatewayPersistenceMigrationCli.run(args);
+            return;
+        }
         SpringApplication.run(YaoguangAdminApplication.class, args);
     }
 }
