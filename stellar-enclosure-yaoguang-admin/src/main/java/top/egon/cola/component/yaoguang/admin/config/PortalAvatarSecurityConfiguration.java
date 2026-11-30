@@ -18,8 +18,12 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import top.egon.cola.component.yaoguang.admin.file.config.PortalAvatarProperties;
+import top.egon.cola.component.yaoguang.admin.file.controller.PortalAvatarEndpoint;
+import top.egon.cola.component.yaoguang.admin.file.converter.PortalAvatarReceiptConverter;
+import top.egon.cola.component.yaoguang.admin.file.service.PortalAvatarService;
 import top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal;
 import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpAuthenticationToken;
 import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpBearerAuthenticationFilter;
@@ -46,16 +50,27 @@ public class PortalAvatarSecurityConfiguration {
             @Qualifier("identityAuthorityClientResolver") IdentityAuthorityClientResolver authority,
             @Qualifier("verifiedPrincipalConverter") VerifiedPrincipalConverter converter,
             @Qualifier("idpObservedVerificationComponent") IdpObservedVerificationComponent observations,
+            @Qualifier("portalAvatarService") PortalAvatarService avatars,
+            @Qualifier("portalAvatarReceiptConverterImpl") PortalAvatarReceiptConverter receiptConverter,
+            @Qualifier("gatewayPersistenceContextComponent") GatewayPersistenceContextComponent persistence,
             @Qualifier("jacksonObjectMapper") ObjectMapper mapper) throws Exception {
         var verifier = IdpJwtVerifier.createDatabaseConfigured(properties.resource(), clock, issuers,
                 new DatabaseOAuthRevocationReader(authority, properties.resource()), converter, observations);
         var bearer = new IdpBearerAuthenticationFilter(verifier, mapper);
         var observationFilter = new IdpSecurityObservationFilter(observations, new IdpEndpointAuthenticationPolicy());
+        var endpoint = new PortalAvatarEndpoint(avatars, receiptConverter, persistence, mapper);
+        return chain(http, properties, bearer, observationFilter, endpoint, mapper);
+    }
+
+    static SecurityFilterChain chain(HttpSecurity http, PortalAvatarProperties properties,
+            IdpBearerAuthenticationFilter bearer, IdpSecurityObservationFilter observationFilter,
+            PortalAvatarEndpoint endpoint, ObjectMapper mapper) throws Exception {
         return http.securityMatcher(PATH, PATH + "/**")
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilterBefore(bearer, AnonymousAuthenticationFilter.class)
                 .addFilterBefore(observationFilter, IdpBearerAuthenticationFilter.class)
+                .addFilterAfter(endpoint, AuthorizationFilter.class)
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.POST, PATH)
                         .access((authentication, request) -> new AuthorizationDecision(allowed(authentication.get(), properties)))

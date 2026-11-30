@@ -39,7 +39,6 @@ class PermissionProducerCoverageTest {
             "top.egon.cola.component.common.core.pojo.ResultRecord",
             "top.egon.cola.component.yaoguang.admin.shared.domain.AdminActor",
             "top.egon.cola.platform.tianquan.jianshen.contract.auth.AuthorizationBootstrapView",
-            "top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal",
             "top.egon.cola.platform.tianquan.jianshen.contract.permission.EffectivePermissionSnapshot",
             "top.egon.cola.platform.tianquan.jianshen.contract.permission.FieldCatalogSnapshot");
     private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
@@ -54,15 +53,19 @@ class PermissionProducerCoverageTest {
         var scanner = new ClassPathScanningCandidateComponentProvider(false);
         var environment = new org.springframework.core.env.StandardEnvironment();
         environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("producer-coverage",
-                Map.of("egon.cola.platform.tianquan.jianshen.enabled", "true", "yaoguang.portal-avatar.enabled", "true")));
+                Map.of("egon.cola.platform.tianquan.jianshen.enabled", "true")));
         scanner.setEnvironment(environment);
         scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
         var mappings = new Mappings();
         Set<String> apiKeys = new TreeSet<>();
         Set<String> fields = new TreeSet<>();
         Set<String> external = new TreeSet<>();
+        List<Class<?>> entryPoints = new ArrayList<>();
         for (var candidate : scanner.findCandidateComponents(ROOT + "admin")) {
-            Class<?> controller = Class.forName(candidate.getBeanClassName(), false, getClass().getClassLoader());
+            entryPoints.add(Class.forName(candidate.getBeanClassName(), false, getClass().getClassLoader()));
+        }
+        entryPoints.add(PortalAvatarPermissionMetadata.class);
+        for (Class<?> controller : entryPoints) {
             for (Method method : controller.getDeclaredMethods()) {
                 RequestMappingInfo mapping = mappings.mapping(method, controller);
                 if (mapping == null) continue;
@@ -76,7 +79,7 @@ class PermissionProducerCoverageTest {
                 assertThat(strings(exported.target().get("paths"))).containsExactlyInAnyOrderElementsOf(mapping.getPatternValues());
                 Set<String> methods = new TreeSet<>();
                 mapping.getMethodsCondition().getMethods().forEach(value -> methods.add(value.name()));
-                if (methods.contains("GET")) methods.add("HEAD");
+                if (methods.contains("GET") && controller != PortalAvatarPermissionMetadata.class) methods.add("HEAD");
                 assertThat(strings(exported.target().get("methods"))).containsExactlyInAnyOrderElementsOf(methods);
                 walk(method.getGenericReturnType(), true, resources, fields, external, new HashSet<>());
                 for (Type parameter : method.getGenericParameterTypes()) {
@@ -86,6 +89,8 @@ class PermissionProducerCoverageTest {
         }
         walk(top.egon.cola.component.yaoguang.admin.knowledge.domain.dto.KnowledgeUploadCommandDTO.class,
                 false, resources, fields, external, new HashSet<>());
+        walk(top.egon.cola.component.yaoguang.admin.file.domain.vo.PortalAvatarReceiptVO.class,
+                true, resources, fields, external, new HashSet<>());
         assertThat(apiKeys).hasSize(27);
         assertThat(resources.values().stream().filter(value -> value.type() == ResourceType.API)
                 .map(PermissionManifest.ResourceDefinition::key).toList()).containsExactlyInAnyOrderElementsOf(apiKeys);

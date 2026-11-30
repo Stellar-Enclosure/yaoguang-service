@@ -40,7 +40,6 @@ springdoc:
         - /api/v1/yuheng/admin/knowledge-bases/**
         - /api/v1/yuheng/admin/knowledge-jobs/**
         - /api/v1/yaoguang/auth/bootstrap
-        - /api/v1/portal/files/avatar/**
 
 management:
   tracing:

@@ -282,6 +282,7 @@
                                         <arg>-Apac.expectedModules=stellar-enclosure-yaoguang-admin</arg>
                                         <arg>-Apac.ownedKeyPrefixes=yaoguang.api.,yaoguang.field.</arg>
                                         <arg>-Apac.managedPackages=top.egon.cola.component.yaoguang.admin</arg>
+                                        <arg>-Apac.metadataOnlyTypes=top.egon.cola.component.yaoguang.admin.permission.PortalAvatarPermissionMetadata</arg>
                                         <arg>-Apac.repository=yaoguang-service</arg>
                                         <arg>-Apac.commit=${permission.commit}</arg>
                                         <arg>-Apac.buildId=${permission.buildId}</arg>
