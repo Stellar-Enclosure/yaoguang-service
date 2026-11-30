@@ -75,7 +75,7 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
         EgonColaDdlManifestBO manifest = readManifest();
         requireExpectedScript(manifest);
         var topology = topologyValidator.validate(shardingProperties, yaml);
-        var targets = targets(physical, topology.fingerprint(), topology.schemas(), manifest);
+        var targets = targets(physical, topology, manifest);
         if (Boolean.TRUE.equals(persistenceProperties.getManagedDdlEnabled())) {
             ddlRunner.run(targets).stream()
                     .filter(result -> EgonColaDdlResult.StatusEnum.APPLIED.equals(result.status()))
@@ -158,23 +158,29 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
         }
     }
 
-    private List<EgonColaDdlTargetBO> targets(Map<String, DataSource> physical, String routeFingerprint,
-                                              Map<String, String> schemas, EgonColaDdlManifestBO manifest) {
+    private List<EgonColaDdlTargetBO> targets(Map<String, DataSource> physical,
+                                              EgonColaShardingTopologyValidator.TopologyBO topology,
+                                              EgonColaDdlManifestBO manifest) {
+        // Only the avatar table was added. Preserve the identical Outbox routes and its installed history.
+        var priorProfiles = new java.util.TreeMap<>(topology.profiles());
+        priorProfiles.remove("yaoguang_portal_avatar");
+        String previousFingerprint = EgonColaShardingTopologyValidator.fingerprint(priorProfiles, topology.schemas());
         List<EgonColaDdlTargetBO> targets = new ArrayList<>();
         for (EgonColaShardingProperties.PhysicalDataSourceProperties dataSource : shardingProperties.getDataSources()) {
             if (!EgonColaShardingProperties.DataSourceRoleEnum.PRIMARY.equals(dataSource.role())) {
                 continue;
             }
             DataSource physicalDataSource = physical.get(dataSource.name());
-            String schema = schemas.get(dataSource.logicalName());
+            String schema = topology.schemas().get(dataSource.logicalName());
             if (physicalDataSource == null || schema == null) {
                 throw new EgonColaMybatisPlusConfigurationException("DDL_PRIMARY_TARGET_UNRESOLVED");
             }
             targets.add(new EgonColaDdlTargetBO(dataSource.name(), schema,
-                    EgonColaDdlTargetBO.RoleEnum.SHARD, physicalDataSource, manifest, routeFingerprint));
+                    EgonColaDdlTargetBO.RoleEnum.SHARD, physicalDataSource, manifest, topology.fingerprint(),
+                    java.util.Set.of(previousFingerprint)));
             targets.add(new EgonColaDdlTargetBO(dataSource.name(), "egon_outbox",
                     EgonColaDdlTargetBO.RoleEnum.MASTER_DATA, physicalDataSource,
-                    readManifest("db/egon-outbox-mp/manifest.json"), routeFingerprint));
+                    readManifest("db/egon-outbox-mp/manifest.json"), previousFingerprint));
         }
         if (targets.isEmpty()) {
             throw new EgonColaMybatisPlusConfigurationException("DDL_PRIMARY_TARGET_UNRESOLVED");

@@ -39,6 +39,7 @@ class PermissionProducerCoverageTest {
             "top.egon.cola.component.common.core.pojo.ResultRecord",
             "top.egon.cola.component.yaoguang.admin.shared.domain.AdminActor",
             "top.egon.cola.platform.tianquan.jianshen.contract.auth.AuthorizationBootstrapView",
+            "top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal",
             "top.egon.cola.platform.tianquan.jianshen.contract.permission.EffectivePermissionSnapshot",
             "top.egon.cola.platform.tianquan.jianshen.contract.permission.FieldCatalogSnapshot");
     private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
@@ -53,7 +54,7 @@ class PermissionProducerCoverageTest {
         var scanner = new ClassPathScanningCandidateComponentProvider(false);
         var environment = new org.springframework.core.env.StandardEnvironment();
         environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("producer-coverage",
-                Map.of("egon.cola.platform.tianquan.jianshen.enabled", "true")));
+                Map.of("egon.cola.platform.tianquan.jianshen.enabled", "true", "yaoguang.portal-avatar.enabled", "true")));
         scanner.setEnvironment(environment);
         scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
         var mappings = new Mappings();
@@ -85,7 +86,7 @@ class PermissionProducerCoverageTest {
         }
         walk(top.egon.cola.component.yaoguang.admin.knowledge.domain.dto.KnowledgeUploadCommandDTO.class,
                 false, resources, fields, external, new HashSet<>());
-        assertThat(apiKeys).hasSize(25);
+        assertThat(apiKeys).hasSize(27);
         assertThat(resources.values().stream().filter(value -> value.type() == ResourceType.API)
                 .map(PermissionManifest.ResourceDefinition::key).toList()).containsExactlyInAnyOrderElementsOf(apiKeys);
         assertThat(resources.values().stream().filter(value -> value.type() == ResourceType.FIELD)

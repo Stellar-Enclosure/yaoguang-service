@@ -40,6 +40,7 @@ springdoc:
         - /api/v1/yuheng/admin/knowledge-bases/**
         - /api/v1/yuheng/admin/knowledge-jobs/**
         - /api/v1/yaoguang/auth/bootstrap
+        - /api/v1/portal/files/avatar/**
 
 management:
   tracing:
@@ -68,6 +69,16 @@ management:
       show-details: when-authorized
 
 yaoguang:
+  portal-avatar:
+    enabled: ${YAOGUANG_PORTAL_AVATAR_ENABLED:false}
+    resource: ${YAOGUANG_PORTAL_AVATAR_RESOURCE:}
+    issuer: ${YAOGUANG_PORTAL_AVATAR_ISSUER:}
+    tenant-id: ${YAOGUANG_PORTAL_AVATAR_TENANT_ID:}
+    s3-endpoint: ${YAOGUANG_PORTAL_AVATAR_S3_ENDPOINT:}
+    s3-region: ${YAOGUANG_PORTAL_AVATAR_S3_REGION:us-east-1}
+    s3-bucket: ${YAOGUANG_PORTAL_AVATAR_S3_BUCKET:}
+    s3-access-key-id: ${YAOGUANG_PORTAL_AVATAR_S3_ACCESS_KEY_ID:}
+    s3-secret-access-key: ${YAOGUANG_PORTAL_AVATAR_S3_SECRET_ACCESS_KEY:}
   public-http:
     allowed-origins: ${YAOGUANG_PUBLIC_ORIGINS:}
   persistence:
@@ -225,6 +236,8 @@ egon:
             yaoguang_idempotency_record:
               type: STANDARD_TENANT_ID
             yaoguang_audit_log:
+              type: STANDARD_TENANT_ID
+            yaoguang_portal_avatar:
               type: STANDARD_TENANT_ID
             ddl_history:
               type: SINGLE

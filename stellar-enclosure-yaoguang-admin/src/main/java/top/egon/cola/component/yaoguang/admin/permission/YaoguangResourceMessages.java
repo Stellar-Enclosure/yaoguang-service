@@ -6,6 +6,16 @@ import top.egon.cola.platform.tianquan.jianshen.contract.permission.annotation.P
 /** Labels for declared Java API and DTO resources. */
 @PermissionMessage(pageCode = "yaoguang.permissions", key = "api.authorization.fields", defaultLocale = "en-US",
         defaults = @LocalizedText(locale = "en-US", text = "Read active field policies and input bindings"))
+@PermissionMessage(pageCode = "yaoguang.permissions", key = "api.portalAvatar.upload", defaultLocale = "en-US",
+        defaults = @LocalizedText(locale = "en-US", text = "Upload my Portal avatar"))
+@PermissionMessage(pageCode = "yaoguang.permissions", key = "api.portalAvatar.download", defaultLocale = "en-US",
+        defaults = @LocalizedText(locale = "en-US", text = "Read my Portal avatar"))
+@PermissionMessage(pageCode = "yaoguang.permissions", key = "field.avatar.fileId", defaultLocale = "en-US",
+        defaults = @LocalizedText(locale = "en-US", text = "Avatar file id"))
+@PermissionMessage(pageCode = "yaoguang.permissions", key = "field.avatar.url", defaultLocale = "en-US",
+        defaults = @LocalizedText(locale = "en-US", text = "Avatar URL"))
+@PermissionMessage(pageCode = "yaoguang.permissions", key = "field.avatar.contentType", defaultLocale = "en-US",
+        defaults = @LocalizedText(locale = "en-US", text = "Avatar media type"))
 @PermissionMessage(pageCode = "yaoguang.permissions", key = "api.authorization.current", defaultLocale = "en-US",
         defaults = @LocalizedText(locale = "en-US", text = "Read current verified permission view"))
 @PermissionMessage(pageCode = "yaoguang.permissions", key = "api.gatewayAuthBootstrap.bootstrap", defaultLocale = "en-US",

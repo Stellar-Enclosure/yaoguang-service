@@ -16,7 +16,8 @@ import top.egon.cola.component.common.mybatis.autoconfigure.EgonColaMybatisPlusP
         "top.egon.cola.component.yaoguang.admin.knowledge.dao",
         "top.egon.cola.component.yaoguang.admin.wiki.dao",
         "top.egon.cola.component.yaoguang.admin.shared.dao",
-        "top.egon.cola.component.yaoguang.admin.observability.dao"
+        "top.egon.cola.component.yaoguang.admin.observability.dao",
+        "top.egon.cola.component.yaoguang.admin.file.dao"
 })
 public class YaoguangAdminApplication {
 

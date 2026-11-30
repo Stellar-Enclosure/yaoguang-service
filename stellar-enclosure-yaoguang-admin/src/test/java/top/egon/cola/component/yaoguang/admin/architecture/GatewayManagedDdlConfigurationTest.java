@@ -43,25 +43,26 @@ import top.egon.cola.component.yaoguang.admin.config.GatewayPersistencePropertie
 /**
  * 中文说明：{@code GatewayManagedDdlConfigurationTest} 固定 Step 9 的切换合同：MyBatis-Plus 是唯一数据源/TM，
  * 装配中不得再残留 JPA/Flyway/ORM 运行期类型；空库基线必须把 yaoguang 各模块声明的<b>每一个</b> {@code @TableName}
- * 落成恰好一张 {@code *_t0} 物理表（合计 9 张）、自带 {@code ddl_history}，且不含组件 runner 禁止的
+ * 落成恰好一张 {@code *_t0} 物理表、自带 {@code ddl_history}，且不含组件 runner 禁止的
  * {@code DROP}/事务控制/{@code CONCURRENTLY} 语句；manifest 的 family 只能取组件允许的六个值之一（本项目为
  * {@code web}），其 sha256 必须等于<b>最终 SQL 字节</b>的摘要——绝不为了通过检查而改哈希；期望版本或摘要与
  * manifest 不一致时，工厂必须在触达拓扑与任何连接动作<b>之前</b>失败关闭。
  * English summary: {@code GatewayManagedDdlConfigurationTest} pins the Step 9 cutover contract: MyBatis-Plus is the only
  * datasource/transaction manager and no JPA, Flyway or ORM runtime type may remain in the wiring; the empty-database
  * baseline must materialise <b>every</b> {@code @TableName} declared across the yaoguang modules as exactly one
- * {@code *_t0} physical table (9 in total), ship its own {@code ddl_history}, and contain no statement the component
+ * {@code *_t0} physical table, ship its own {@code ddl_history}, and contain no statement the component
  * runner forbids ({@code DROP}, transaction control, {@code CONCURRENTLY}); the manifest family must be one the component
  * accepts ({@code web} here) and its sha256 must equal the digest of the <b>final SQL bytes</b> — the hash is never
  * edited to force a pass; and a mismatching expected version or checksum must fail closed <b>before</b> the factory
  * touches the topology or any connection.
  *
  * 用法 / Usage: 纯源码/资源合同测试，不启动 Spring Boot 上下文、Docker 或数据库（与同目录架构测试一致）；
- * 它把 9 表基线与 MP 模型双向对齐，但真实 MyBatis→guard→ShardingSphere→PG 建表和空库 ready 判定仍属运行期待证。
+ * 它把完整迁移历史与 MP 模型双向对齐，实际建表和就绪判定由运行环境验证。
  */
 class GatewayManagedDdlConfigurationTest {
 
     private static final String SQL_RESOURCE = "db/egon-mp/20261020_001_yaoguang_schema.sql";
+    private static final String AVATAR_SQL_RESOURCE = "db/egon-mp/20261129_001_yaoguang_portal_avatar.sql";
     private static final String MANIFEST_RESOURCE = "db/egon-mp/repository-manifest.json";
     private static final String EXPECTED_VERSION = "20261020_001";
     private static final String TECHNICAL_TABLE = "ddl_history";
@@ -77,12 +78,14 @@ class GatewayManagedDdlConfigurationTest {
 
     private static ValidatorFactory validatorFactory;
     private static String baselineSql;
+    private static String managedSql;
     private static Set<String> mappedTables;
 
     @BeforeAll
     static void loadBaseline() throws IOException {
         validatorFactory = Validation.buildDefaultValidatorFactory();
         baselineSql = readResource(SQL_RESOURCE);
+        managedSql = baselineSql + "\n" + readResource(AVATAR_SQL_RESOURCE);
         mappedTables = collectMappedTables();
     }
 
@@ -101,10 +104,10 @@ class GatewayManagedDdlConfigurationTest {
     @Test
     @DisplayName("基线把每个MP模型落成恰好一张_t0节点表")
     void baselineMaterialisesEveryMappedModelAsOnePhysicalNode() {
-        Set<String> baselineTables = tablesIn(baselineSql);
+        Set<String> baselineTables = tablesIn(managedSql);
 
-        assertThat(mappedTables).hasSize(9);
-        assertThat(baselineTables).hasSize(10).contains(TECHNICAL_TABLE);
+        assertThat(mappedTables).hasSize(10);
+        assertThat(baselineTables).hasSize(11).contains(TECHNICAL_TABLE);
         assertThat(baselineTables).filteredOn(name -> !TECHNICAL_TABLE.equals(name))
                 .allMatch(name -> name.endsWith("_t0"), "every business table must use the _t0 node suffix");
         assertThat(baselineTables)
@@ -114,7 +117,7 @@ class GatewayManagedDdlConfigurationTest {
     @Test
     @DisplayName("每张表都携带MP租户、软删、版本与审计列")
     void everyTableCarriesTheManagedColumnSet() {
-        for (String fragment : baselineSql.split("(?=CREATE TABLE )")) {
+        for (String fragment : managedSql.split("(?=CREATE TABLE )")) {
             Set<String> named = tablesIn(fragment);
             // ddl_history 是 runner 自己的技术表，列集合由组件固定，不受 EgonModel 列规范约束。
             // ddl_history is the runner's own technical table; its column set is fixed by the component and is not an
@@ -157,15 +160,17 @@ class GatewayManagedDdlConfigurationTest {
         EgonColaDdlManifestBO manifest =
                 new ObjectMapper().readValue(readResource(MANIFEST_RESOURCE), EgonColaDdlManifestBO.class);
         assertThat(manifest.family()).isEqualTo("web");
-        assertThat(manifest.scripts()).hasSize(1);
-        EgonColaDdlManifestBO.ScriptBO script = manifest.scripts().get(0);
-        assertThat(script.version()).isEqualTo(EXPECTED_VERSION);
-        assertThat(script.path()).isEqualTo(SQL_RESOURCE);
+        assertThat(manifest.scripts()).extracting(EgonColaDdlManifestBO.ScriptBO::version)
+                .containsExactly(EXPECTED_VERSION, "20261129_001");
+        assertThat(manifest.scripts()).extracting(EgonColaDdlManifestBO.ScriptBO::path)
+                .containsExactly(SQL_RESOURCE, AVATAR_SQL_RESOURCE);
 
-        Resource[] matches = new PathMatchingResourcePatternResolver().getResources("classpath*:" + SQL_RESOURCE);
-        assertThat(matches).as("the SQL must resolve to exactly one classpath resource").hasSize(1);
-        assertThat(HexFormat.of().formatHex(sha256(readResource(SQL_RESOURCE).getBytes(StandardCharsets.UTF_8))))
-                .isEqualTo(script.sha256());
+        for (var script : manifest.scripts()) {
+            Resource[] matches = new PathMatchingResourcePatternResolver().getResources("classpath*:" + script.path());
+            assertThat(matches).as("the SQL must resolve to exactly one classpath resource").hasSize(1);
+            assertThat(HexFormat.of().formatHex(sha256(readResource(script.path()).getBytes(StandardCharsets.UTF_8))))
+                    .isEqualTo(script.sha256());
+        }
     }
 
     @Test

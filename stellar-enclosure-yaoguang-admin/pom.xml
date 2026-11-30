@@ -20,12 +20,20 @@
         <stellar-enclosure.yuheng.version>0.0.1</stellar-enclosure.yuheng.version>
         <mapstruct.version>1.6.3</mapstruct.version>
         <spring-ai.version>2.0.2</spring-ai.version>
+        <aws-sdk.version>2.44.9</aws-sdk.version>
         <maven.deploy.skip>true</maven.deploy.skip>
         <gpg.skip>true</gpg.skip>
     </properties>
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${aws-sdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <!-- Match Yuheng Admin's Outbox version for the cross-service compatibility tests. -->
             <dependency>
                 <groupId>top.egon</groupId>
@@ -44,6 +52,24 @@
     </dependencyManagement>
 
     <dependencies>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>software.amazon.awssdk</groupId>
+                    <artifactId>apache-client</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>software.amazon.awssdk</groupId>
+                    <artifactId>netty-nio-client</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>url-connection-client</artifactId>
+        </dependency>
         <dependency>
             <groupId>top.egon</groupId>
             <artifactId>stellar-enclosure-component-transactional-outbox-starter</artifactId>

@@ -188,7 +188,7 @@ public class GatewayAdminSecurityConfiguration {
      * @param status 参数 status；parameter status。
      * @param code 参数 code；parameter code。
      */
-    private void writeSecurityError(
+    static void writeSecurityError(
             HttpServletRequest request,
             HttpServletResponse response,
             ObjectMapper objectMapper,
