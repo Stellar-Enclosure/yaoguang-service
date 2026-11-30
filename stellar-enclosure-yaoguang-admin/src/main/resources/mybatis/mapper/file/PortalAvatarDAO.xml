@@ -2,11 +2,39 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="top.egon.cola.component.yaoguang.admin.file.dao.PortalAvatarDAO">
     <resultMap id="PortalAvatarResultMap" type="top.egon.cola.component.yaoguang.admin.file.domain.po.PortalAvatarPO">
+        <id column="id" property="id"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="create_user_id" property="createUserId"/>
+        <result column="create_time" property="createTime" jdbcType="TIMESTAMP"/>
+        <result column="update_user_id" property="updateUserId"/>
+        <result column="update_time" property="updateTime" jdbcType="TIMESTAMP"/>
+        <result column="deleted_at" property="deletedAt" jdbcType="TIMESTAMP"/>
+        <result column="version" property="version"/>
+        <result column="file_id" property="fileId"/>
+        <result column="identity_tenant_id" property="identityTenantId"/>
+        <result column="owner_subject" property="ownerSubject"/>
+        <result column="file_name" property="fileName"/>
         <result column="content_type" property="contentType"/>
         <result column="size_bytes" property="sizeBytes"/>
         <result column="object_key" property="objectKey"/>
         <result column="content_sha256" property="contentSha256"/>
     </resultMap>
+    <sql id="columns">
+        id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version,
+        file_id, identity_tenant_id, owner_subject, file_name, content_type, size_bytes, object_key, content_sha256
+    </sql>
+    <select id="selectActiveById" resultMap="PortalAvatarResultMap">
+        SELECT <include refid="columns"/> FROM yaoguang_portal_avatar WHERE id = #{id} AND deleted_at IS NULL
+    </select>
+    <select id="selectActiveByIds" resultMap="PortalAvatarResultMap">
+        SELECT <include refid="columns"/> FROM yaoguang_portal_avatar WHERE deleted_at IS NULL AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <update id="deleteVersionedById">
+        UPDATE yaoguang_portal_avatar SET deleted_at = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
+            update_user_id = #{et.updateUserId}, update_time = #{et.updateTime,jdbcType=TIMESTAMP}, version = version + 1
+        WHERE id = #{et.id} AND tenant_id = #{et.tenantId} AND deleted_at IS NULL AND version = #{MP_OPTLOCK_VERSION_ORIGINAL}
+    </update>
     <select id="selectOwned" resultMap="PortalAvatarResultMap">
         SELECT content_type, size_bytes, object_key, content_sha256
         FROM yaoguang_portal_avatar

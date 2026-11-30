@@ -20,7 +20,7 @@ class KnowledgeMapperContractTest {
         Path root = Path.of("src/main/resources/mybatis/mapper");
         try (var files = Files.walk(root)) {
             var mappers = files.filter(path -> path.toString().endsWith(".xml")).sorted().toList();
-            assertThat(mappers).hasSize(9);
+            assertThat(mappers).hasSize(10);
             for (Path mapper : mappers) {
                 assertThat(Files.readString(mapper)).doesNotContain("gateway_group", "gateway_release", "release_id");
                 try (var input = Files.newInputStream(mapper)) {
