@@ -68,7 +68,12 @@ public final class PortalAvatarEndpoint extends OncePerRequestFilter {
         } catch (IOException failure) {
             throw failure;
         } catch (Exception failure) {
-            throw new ServletException("PORTAL_AVATAR_REQUEST_FAILED", failure);
+            if (response.isCommitted()) {
+                throw new ServletException("PORTAL_AVATAR_REQUEST_FAILED", failure);
+            }
+            log.error("Portal avatar request failed: method={}, cause={}",
+                    request.getMethod(), failure.getClass().getSimpleName());
+            error(response, 500, "PORTAL_AVATAR_REQUEST_FAILED", "头像请求失败");
         }
     }
 

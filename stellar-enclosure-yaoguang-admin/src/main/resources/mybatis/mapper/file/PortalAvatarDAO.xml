@@ -36,7 +36,7 @@
         WHERE id = #{et.id} AND tenant_id = #{et.tenantId} AND deleted_at IS NULL AND version = #{MP_OPTLOCK_VERSION_ORIGINAL}
     </update>
     <select id="selectOwned" resultMap="PortalAvatarResultMap">
-        SELECT content_type, size_bytes, object_key, content_sha256
+        SELECT <include refid="columns"/>
         FROM yaoguang_portal_avatar
         WHERE tenant_id = #{tenantId} AND owner_subject = #{ownerSubject}
           AND file_id = #{fileId} AND deleted_at IS NULL

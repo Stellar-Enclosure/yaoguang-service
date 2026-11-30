@@ -93,6 +93,10 @@ class PortalAvatarSecurityChainTest {
             mvc.perform(get(PATH + "/" + FILE_ID).header("Authorization", "Bearer entry").accept("application/octet-stream"))
                     .andExpect(status().isOk()).andExpect(content().contentType("image/png"))
                     .andExpect(content().bytes(BYTES));
+            when(service.download(owner, FILE_ID)).thenThrow(new IllegalStateException("Storage fixture failure"));
+            mvc.perform(get(PATH + "/" + FILE_ID).header("Authorization", "Bearer entry"))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.code").value("PORTAL_AVATAR_REQUEST_FAILED"));
         }
     }
 

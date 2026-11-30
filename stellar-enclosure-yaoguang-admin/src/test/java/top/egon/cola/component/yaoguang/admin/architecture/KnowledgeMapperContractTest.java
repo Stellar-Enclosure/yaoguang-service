@@ -2,12 +2,15 @@ package top.egon.cola.component.yaoguang.admin.architecture;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.mapping.ResultMapping;
 import org.apache.ibatis.reflection.DefaultReflectorFactory;
 import org.apache.ibatis.reflection.MetaClass;
 import org.junit.jupiter.api.Test;
+import top.egon.cola.component.yaoguang.admin.file.dao.PortalAvatarDAO;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -50,6 +53,21 @@ class KnowledgeMapperContractTest {
                         .endsWith(".xml");
             }
         }
+    }
+
+    @Test
+    void ownedAvatarQuerySelectsEveryMappedColumnForPersistedModelValidation() throws Exception {
+        var configuration = new MybatisConfiguration();
+        Path mapper = Path.of("src/main/resources/mybatis/mapper/file/PortalAvatarDAO.xml");
+        try (var input = Files.newInputStream(mapper)) {
+            new XMLMapperBuilder(input, configuration, mapper.toString(), configuration.getSqlFragments()).parse();
+        }
+        var statement = configuration.getMappedStatement(PortalAvatarDAO.class.getName() + ".selectOwned");
+        var sql = statement.getBoundSql(Map.of("tenantId", 11L, "ownerSubject", "owner", "fileId", "file")).getSql();
+        var columns = sql.substring("SELECT".length(), sql.indexOf("FROM"));
+        assertThat(Arrays.stream(columns.split(",")).map(String::strip))
+                .containsExactlyInAnyOrderElementsOf(statement.getResultMaps().getFirst().getResultMappings().stream()
+                        .map(ResultMapping::getColumn).toList());
     }
 
     @Test
