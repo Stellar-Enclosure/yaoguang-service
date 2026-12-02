@@ -4,8 +4,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import top.egon.cola.component.common.core.exception.CommonException;
 import top.egon.cola.component.common.mybatis.autoconfigure.EgonColaMybatisPlusProperties;
 import top.egon.cola.component.common.mybatis.exception.EgonColaMybatisPlusConfigurationException;
+import top.egon.cola.component.yaoguang.admin.file.config.PortalAvatarProperties;
+import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressRequestContextVO;
+import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressRouteKindEnum;
 
 import java.util.Objects;
 import java.util.concurrent.Callable;
@@ -62,6 +66,22 @@ public final class GatewayPersistenceContextComponent {
     public <T> T call(String claimedIdentityTenantId, Callable<T> work) throws Exception {
         Objects.requireNonNull(work, "work");
         assertClaimedIdentityTenant(claimedIdentityTenantId);
+        return callInInstallation(work);
+    }
+
+    /** Enters the shared avatar storage only for the identity already bound to the Portal request. */
+    public <T> T callForPortalAvatar(TenantIngressRequestContextVO ingress, String verifiedIdentityTenantId,
+            Callable<T> work) throws Exception {
+        Objects.requireNonNull(work, "work");
+        if (ingress.routeKind() != TenantIngressRouteKindEnum.BUSINESS
+                || !PortalAvatarProperties.INGRESS_APP_CODE.equals(ingress.appCode())
+                || !ingress.identityTenantId().equals(verifiedIdentityTenantId)) {
+            throw new CommonException(403, "TENANT_INGRESS_IDENTITY_MISMATCH", "登录身份与租户入口不匹配");
+        }
+        return callInInstallation(work);
+    }
+
+    private <T> T callInInstallation(Callable<T> work) throws Exception {
         String tenantKey = mybatisPlusProperties.getTenantId().getMdcKey();
         String userKey = mybatisPlusProperties.getAudit().getUserIdMdcKey();
         String previousTenant = MDC.get(tenantKey);

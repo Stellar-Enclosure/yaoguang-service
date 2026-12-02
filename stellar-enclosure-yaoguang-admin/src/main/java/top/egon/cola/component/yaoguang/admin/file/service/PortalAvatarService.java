@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -53,7 +54,8 @@ public class PortalAvatarService {
     @Qualifier("portalAvatarS3Client")
     private final S3Client s3;
 
-    public PortalAvatarReceiptBO upload(@NotNull IdentityPrincipal identity, @NotNull MultipartFile file) {
+    public PortalAvatarReceiptBO upload(@NotNull IdentityPrincipal identity, @NotNull MultipartFile file,
+            @NotNull URI publicAvatarDirectory) {
         byte[] bytes = uploadedBytes(file);
         String contentType = imageContentType(bytes);
         String fileId = UUID.randomUUID().toString();
@@ -95,13 +97,13 @@ public class PortalAvatarService {
             removeUnreferenced(fileId, objectKey);
             throw unavailable();
         }
-        String url = properties.resource().resolve(PortalAvatarProperties.PATH + "/" + fileId).toASCIIString();
+        String url = publicAvatarDirectory.resolve(fileId).toASCIIString();
         return new PortalAvatarReceiptBO(fileId, url, fileName, contentType, bytes.length);
     }
 
     public PortalAvatarContentBO download(@NotNull IdentityPrincipal identity,
             @NotNull @Pattern(regexp = PortalAvatarProperties.FILE_ID_PATTERN) String fileId) {
-        PortalAvatarPO row = repository.findOwned(identity.subject(), fileId);
+        PortalAvatarPO row = repository.findOwned(Long.parseLong(identity.tenantId()), identity.subject(), fileId);
         if (row == null) {
             throw new CommonException(404, "PORTAL_AVATAR_NOT_FOUND", "未找到头像文件");
         }

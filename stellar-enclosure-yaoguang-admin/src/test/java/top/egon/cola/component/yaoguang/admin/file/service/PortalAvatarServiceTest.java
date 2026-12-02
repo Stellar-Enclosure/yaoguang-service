@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -36,9 +37,10 @@ import top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal;
 class PortalAvatarServiceTest {
     private final S3Client s3 = mock(S3Client.class);
     private final PortalAvatarRepository repository = mock(PortalAvatarRepository.class);
-    private final PortalAvatarService service = new PortalAvatarService(new PortalAvatarProperties(true,
+    private final PortalAvatarProperties properties = new PortalAvatarProperties(true,
             URI.create("https://portal.example/api"), URI.create("https://identity.example/tenants/11"), "11",
-            URI.create("https://s3.example"), "us-east-1", "private-files", "test-access", "test-secret"), repository, s3);
+            URI.create("https://s3.example"), "us-east-1", "private-files", "test-access", "test-secret");
+    private final PortalAvatarService service = new PortalAvatarService(properties, repository, s3);
 
     @Test
     void makesTheOriginalImageAvailableOnlyThroughAnOwnerScopedMetadataLookup() throws Exception {
@@ -65,12 +67,12 @@ class PortalAvatarServiceTest {
             PortalAvatarPO stored = invocation.getArgument(0);
             assertThat(stored.getOwnerSubject()).isEqualTo("owner");
             assertThat(stored.getIdentityTenantId()).isEqualTo(11L);
-            when(repository.findOwned("owner", stored.getFileId())).thenReturn(stored);
+            when(repository.findOwned(11L, "owner", stored.getFileId())).thenReturn(stored);
             return true;
         });
 
         var uploaded = service.upload(identity("owner"), new MockMultipartFile("file", "C:\\temp\\头像.png",
-                "application/octet-stream", image));
+                "application/octet-stream", image), properties.legacyAvatarDirectory());
         assertThat(uploaded.url()).isEqualTo("https://portal.example" + PortalAvatarProperties.PATH + "/" + uploaded.fileId());
         assertThat(uploaded.fileName()).isEqualTo("头像.png");
         assertThat(uploaded.size()).isEqualTo(image.length);
@@ -79,20 +81,27 @@ class PortalAvatarServiceTest {
         assertThat(service.download(identity("owner"), uploaded.fileId()).getBytes()).isEqualTo(image);
         assertThatThrownBy(() -> service.download(identity("other-owner"), uploaded.fileId()))
                 .isInstanceOfSatisfying(CommonException.class, failure -> assertThat(failure.getCode()).isEqualTo(404));
+        assertThatThrownBy(() -> service.download(identity("owner", "12"), uploaded.fileId()))
+                .isInstanceOfSatisfying(CommonException.class, failure -> assertThat(failure.getCode()).isEqualTo(404));
+        verify(s3).getObject(Mockito.<Consumer<GetObjectRequest.Builder>>any());
     }
 
     @Test
     void rejectsANonImageDespiteItsFileNameAndDeclaredMediaTypeBeforeAnyWrite() {
         var fakeImage = new MockMultipartFile("file", "avatar.png", "image/png", new byte[] {1, 2, 3});
 
-        assertThatThrownBy(() -> service.upload(identity("owner"), fakeImage))
+        assertThatThrownBy(() -> service.upload(identity("owner"), fakeImage, properties.legacyAvatarDirectory()))
                 .isInstanceOfSatisfying(CommonException.class, failure -> assertThat(failure.getCode()).isEqualTo(422));
         verifyNoInteractions(s3, repository);
     }
 
     private static IdentityPrincipal identity(String subject) {
+        return identity(subject, "11");
+    }
+
+    private static IdentityPrincipal identity(String subject, String tenantId) {
         var now = Instant.now();
-        return new IdentityPrincipal(subject, "11", "1", Set.of("https://portal.example/api"), now, now.plusSeconds(600),
+        return new IdentityPrincipal(subject, tenantId, "1", Set.of("https://portal.example/api"), now, now.plusSeconds(600),
                 new AuthenticationContext("PASSWORD", now));
     }
 }

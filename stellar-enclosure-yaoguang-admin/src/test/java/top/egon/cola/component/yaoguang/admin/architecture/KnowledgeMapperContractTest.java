@@ -63,11 +63,17 @@ class KnowledgeMapperContractTest {
             new XMLMapperBuilder(input, configuration, mapper.toString(), configuration.getSqlFragments()).parse();
         }
         var statement = configuration.getMappedStatement(PortalAvatarDAO.class.getName() + ".selectOwned");
-        var sql = statement.getBoundSql(Map.of("tenantId", 11L, "ownerSubject", "owner", "fileId", "file")).getSql();
+        var bound = statement.getBoundSql(Map.of(
+                "tenantId", 11L, "identityTenantId", 12L, "ownerSubject", "owner", "fileId", "file"));
+        var sql = bound.getSql();
         var columns = sql.substring("SELECT".length(), sql.indexOf("FROM"));
         assertThat(Arrays.stream(columns.split(",")).map(String::strip))
                 .containsExactlyInAnyOrderElementsOf(statement.getResultMaps().getFirst().getResultMappings().stream()
                         .map(ResultMapping::getColumn).toList());
+        assertThat(sql.replaceAll("\\s+", " ").trim()).endsWith(
+                "WHERE tenant_id = ? AND identity_tenant_id = ? AND owner_subject = ? AND file_id = ? AND deleted_at IS NULL");
+        assertThat(bound.getParameterMappings()).extracting(mapping -> mapping.getProperty())
+                .containsExactly("tenantId", "identityTenantId", "ownerSubject", "fileId");
     }
 
     @Test

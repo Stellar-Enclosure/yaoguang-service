@@ -38,7 +38,7 @@
     <select id="selectOwned" resultMap="PortalAvatarResultMap">
         SELECT <include refid="columns"/>
         FROM yaoguang_portal_avatar
-        WHERE tenant_id = #{tenantId} AND owner_subject = #{ownerSubject}
+        WHERE tenant_id = #{tenantId} AND identity_tenant_id = #{identityTenantId} AND owner_subject = #{ownerSubject}
           AND file_id = #{fileId} AND deleted_at IS NULL
     </select>
 </mapper>

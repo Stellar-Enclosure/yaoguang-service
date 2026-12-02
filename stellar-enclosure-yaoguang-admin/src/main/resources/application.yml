@@ -99,6 +99,11 @@ egon:
     platform:
       tianquan:
         shoubing:
+          tenant-ingress:
+            receiver: YAOGUANG
+            enabled: ${YAOGUANG_TENANT_INGRESS_ENABLED:false}
+            trusted-peer-cidrs: ${YAOGUANG_TENANT_INGRESS_TRUSTED_PEER_CIDRS:}
+            instance-id: ${POD_UID:}
           usage-observation:
             enabled: true
             receiver: YAOGUANG_ADMIN

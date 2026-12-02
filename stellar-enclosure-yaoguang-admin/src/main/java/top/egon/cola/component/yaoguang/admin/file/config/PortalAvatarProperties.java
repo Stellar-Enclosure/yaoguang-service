@@ -21,6 +21,8 @@ public record PortalAvatarProperties(
         @NotBlank String s3SecretAccessKey) {
 
     public static final String PATH = "/api/v1/portal/files/avatar";
+    public static final String INGRESS_APP_CODE = "portal";
+    public static final String INGRESS_PATH = "/portal" + PATH;
     public static final String FILE_ID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
     public static final int MAX_BYTES = 2 * 1024 * 1024;
     public static final String BEAN_NAME = "yaoguang.portal-avatar-top.egon.cola.component.yaoguang.admin.file.config.PortalAvatarProperties";
@@ -37,6 +39,10 @@ public record PortalAvatarProperties(
         return uri != null && "https".equals(uri.getScheme()) && uri.getHost() != null
                 && uri.getUserInfo() == null && uri.getQuery() == null && uri.getFragment() == null
                 && uri.equals(uri.normalize());
+    }
+
+    public URI legacyAvatarDirectory() {
+        return resource.resolve(PATH + "/");
     }
 
     @Override

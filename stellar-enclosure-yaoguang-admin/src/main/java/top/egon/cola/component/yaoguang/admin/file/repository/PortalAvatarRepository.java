@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -40,8 +41,8 @@ public class PortalAvatarRepository extends EgonColaRepository<PortalAvatarDAO, 
         return save(avatar);
     }
 
-    public PortalAvatarPO findOwned(@NotBlank String ownerSubject,
+    public PortalAvatarPO findOwned(@Positive long identityTenantId, @NotBlank String ownerSubject,
             @NotNull @Pattern(regexp = PortalAvatarProperties.FILE_ID_PATTERN) String fileId) {
-        return getBaseMapper().selectOwned(context.installationTenantId(), ownerSubject, fileId);
+        return getBaseMapper().selectOwned(context.installationTenantId(), identityTenantId, ownerSubject, fileId);
     }
 }
