@@ -92,11 +92,7 @@
         </dependency>
         <dependency>
             <groupId>top.egon</groupId>
-            <artifactId>stellar-enclosure-tianquan-shoubing-starter</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>top.egon</groupId>
-            <artifactId>stellar-enclosure-tianquan-jianshen-starter</artifactId>
+            <artifactId>stellar-enclosure-tianquan-starter</artifactId>
         </dependency>
         <dependency>
             <groupId>top.egon</groupId>
