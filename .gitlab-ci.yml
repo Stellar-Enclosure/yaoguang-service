@@ -6,7 +6,7 @@ include:
 variables:
   STELLAR_CI_TEMPLATE_REF: "1dad52d9bd3a36247bbaff70171e4bbbf062f1f6"
   STELLAR_MAVEN_SKIP_TESTS: "true"
-  MAVEN_ARGS: "-Ppermission-producer -Dpermission.commit=$CI_COMMIT_SHA -Dpermission.buildId=gitlab-$CI_PIPELINE_ID"
+  MAVEN_ARGS: ""
   STELLAR_IMAGE: yaoguang-admin
   STELLAR_MAVEN_MODULES: ":stellar-enclosure-yaoguang-admin"
   STELLAR_JAR_PATH: stellar-enclosure-yaoguang-admin/target/stellar-enclosure-yaoguang-admin-exec.jar
