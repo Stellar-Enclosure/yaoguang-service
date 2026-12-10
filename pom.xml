@@ -30,12 +30,12 @@
             <dependency>
                 <groupId>top.egon</groupId>
                 <artifactId>stellar-enclosure-tianquan-starter</artifactId>
-                <version>0.0.6</version>
+                <version>0.0.7</version>
             </dependency>
             <dependency>
                 <groupId>top.egon</groupId>
                 <artifactId>stellar-enclosure-tianquan-contract</artifactId>
-                <version>0.0.6</version>
+                <version>0.0.7</version>
             </dependency>
             <dependency>
                 <groupId>top.egon</groupId>
