@@ -1,10 +1,10 @@
 include:
-  - project: stellar-enclosure/ci-templates
-    ref: "1dad52d9bd3a36247bbaff70171e4bbbf062f1f6"
+  - project: stellar-enclosure/foundation/ci-templates
+    ref: "3191fc4264dd38a706c9a190239c43192d88644a"
     file: /templates/java-service.yml
 
 variables:
-  STELLAR_CI_TEMPLATE_REF: "1dad52d9bd3a36247bbaff70171e4bbbf062f1f6"
+  STELLAR_CI_TEMPLATE_REF: "3191fc4264dd38a706c9a190239c43192d88644a"
   STELLAR_MAVEN_SKIP_TESTS: "true"
   MAVEN_ARGS: ""
   STELLAR_IMAGE: yaoguang-admin
