@@ -200,6 +200,22 @@ egon:
               resource-uri: ${YAOGUANG_TIANQUAN_JIANSHEN_SERVICE_TOKEN_RESOURCE_URI}
               scopes: ${YAOGUANG_TIANQUAN_JIANSHEN_SERVICE_TOKEN_SCOPES}
     component:
+      dtp:
+        enabled: ${DTP_ENABLED:false}
+        spring-default-executor:
+          enabled: ${DTP_SPRING_DEFAULT_EXECUTOR_ENABLED:true}
+        registry:
+          type: redis
+          redis:
+            ssl: ${DTP_REDIS_SSL:false}
+            cluster: ${DTP_REDIS_CLUSTER:false}
+            host: ${DTP_REDIS_HOST:127.0.0.1}
+            port: ${DTP_REDIS_PORT:6379}
+            username: ${DTP_REDIS_USERNAME:}
+            password: ${DTP_REDIS_PASSWORD:}
+            database: ${DTP_REDIS_DATABASE:0}
+            pool-size: ${DTP_REDIS_POOL_SIZE:16}
+            min-idle-size: ${DTP_REDIS_MIN_IDLE_SIZE:4}
       transactional-outbox:
         enabled: false
       cache:

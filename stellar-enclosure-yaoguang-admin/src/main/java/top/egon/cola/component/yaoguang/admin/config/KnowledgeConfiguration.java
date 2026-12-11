@@ -7,6 +7,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import top.egon.cola.component.dtp.executor.support.ResizableCapacityBlockingQueue;
 import top.egon.cola.component.rag.api.RagExtractionService;
 import top.egon.cola.component.rag.autoconfigure.RagAutoConfiguration;
 import top.egon.cola.component.rag.chunk.MarkdownHeadingRagChunkingStrategy;
@@ -343,7 +344,12 @@ public class KnowledgeConfiguration {
             KnowledgeModelClientProperties knowledgeModelClientProperties) {
         knowledgeModelClientProperties.requireUsable();
         int concurrency = knowledgeProperties.getWorkerConcurrency();
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor() {
+            @Override
+            protected java.util.concurrent.BlockingQueue<Runnable> createQueue(int queueCapacity) {
+                return new ResizableCapacityBlockingQueue<>(Math.max(1, queueCapacity));
+            }
+        };
         executor.setCorePoolSize(concurrency);
         executor.setMaxPoolSize(concurrency);
         executor.setQueueCapacity(WORKER_QUEUE_CAPACITY);

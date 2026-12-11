@@ -198,6 +198,10 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>top.egon</groupId>
+            <artifactId>stellar-enclosure-component-dynamic-thread-pool-starter</artifactId>
+        </dependency>
         <!-- Compatibility tests cover both the moved knowledge API and the unchanged LLM configuration API. -->
         <dependency>
             <groupId>top.egon</groupId>
