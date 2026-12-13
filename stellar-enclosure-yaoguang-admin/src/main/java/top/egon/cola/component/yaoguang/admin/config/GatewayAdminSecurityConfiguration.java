@@ -24,6 +24,9 @@ import org.springframework.security.web.authentication.AnonymousAuthenticationFi
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActorResolver;
+import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanSessionBridgeFilter;
+import top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionPolicyRegistry;
 import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpBearerAuthenticationFilter;
 import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpEndpointAuthenticationPolicy;
 import top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3BearerAuthenticationFilter;
@@ -78,12 +81,22 @@ public class GatewayAdminSecurityConfiguration {
         var business = new CorsConfiguration();
         business.setAllowedOrigins(approved);
         business.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE"));
-        business.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "Idempotency-Key"));
+        business.setAllowedHeaders(List.of(
+                HttpHeaders.AUTHORIZATION,
+                HttpHeaders.CONTENT_TYPE,
+                "Idempotency-Key",
+                "X-Yuheng-Contract-Version",
+                "traceparent",
+                "tracestate"));
         business.setExposedHeaders(List.of(HttpHeaders.LOCATION, HttpHeaders.RETRY_AFTER, "X-Egon-Request-Id"));
         business.setAllowCredentials(false);
         var permissionReads = new CorsConfiguration(business);
         permissionReads.setAllowedMethods(List.of("GET"));
-        permissionReads.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION));
+        permissionReads.setAllowedHeaders(List.of(
+                HttpHeaders.AUTHORIZATION,
+                "X-Yuheng-Contract-Version",
+                "traceparent",
+                "tracestate"));
 
         var routes = new UrlBasedCorsConfigurationSource();
         routes.registerCorsConfiguration(KNOWLEDGE_BASES, business);
@@ -134,7 +147,10 @@ public class GatewayAdminSecurityConfiguration {
             @Qualifier("idpBearerAuthenticationFilter") ObjectProvider<IdpBearerAuthenticationFilter> idpFilters,
             @Qualifier("rbac3BearerAuthenticationFilter") ObjectProvider<Rbac3BearerAuthenticationFilter> rbac3Filters,
             @Qualifier("gatewayAdminServiceAuthorityFilter") ObjectProvider<GatewayAdminServiceAuthorityFilter> serviceAuthorityFilters,
-            @Qualifier("idpSecurityObservationFilter") ObjectProvider<IdpSecurityObservationFilter> observations)
+            @Qualifier("idpSecurityObservationFilter") ObjectProvider<IdpSecurityObservationFilter> observations,
+            ObjectProvider<YaoguangTianquanActorResolver> tianquanActorResolvers,
+            ObjectProvider<PermissionPolicyRegistry> policyRegistries,
+            ObjectProvider<GatewayPersistenceProperties> persistencePropertiesProvider)
             throws Exception {
         IdpBearerAuthenticationFilter idpFilter = idpFilters.getIfAvailable();
         Rbac3BearerAuthenticationFilter rbac3Filter = rbac3Filters.getIfAvailable();
@@ -163,6 +179,15 @@ public class GatewayAdminSecurityConfiguration {
         if (idpFilter != null && rbac3Filter != null
                 && serviceAuthorityFilter != null) {
             http.addFilterBefore(idpFilter, AnonymousAuthenticationFilter.class);
+            var tianquanActorResolver = tianquanActorResolvers.getIfAvailable();
+            if (tianquanActorResolver != null) {
+                http.addFilterBefore(
+                        new YaoguangTianquanSessionBridgeFilter(
+                                tianquanActorResolver,
+                                policyRegistries.getIfAvailable(),
+                                persistencePropertiesProvider.getIfAvailable()),
+                        IdpBearerAuthenticationFilter.class);
+            }
             var observation = observations.getIfAvailable();
             if (observation != null) { http.addFilterBefore(observation, IdpBearerAuthenticationFilter.class); }
             http.addFilterAfter(
@@ -176,6 +201,103 @@ public class GatewayAdminSecurityConfiguration {
                     "Tianquan-Shoubing, Gateway service, and Tianquan-Jianshen authentication filters must be configured together");
         }
         return http.build();
+    }
+
+    @Bean("yaoguangTianquanSessionRbac3ClientPostProcessor")
+    @org.springframework.context.annotation.Role(org.springframework.beans.factory.config.BeanDefinition.ROLE_INFRASTRUCTURE)
+    static TianquanSessionRbac3ClientPostProcessor yaoguangTianquanSessionRbac3ClientPostProcessor() {
+        return new TianquanSessionRbac3ClientPostProcessor();
+    }
+
+    static final class TianquanSessionRbac3ClientPostProcessor
+            implements org.springframework.beans.factory.config.BeanPostProcessor,
+            org.springframework.core.PriorityOrdered {
+        private static final org.slf4j.Logger LOG =
+                org.slf4j.LoggerFactory.getLogger(TianquanSessionRbac3ClientPostProcessor.class);
+
+        @Override
+        public int getOrder() {
+            return org.springframework.core.Ordered.HIGHEST_PRECEDENCE;
+        }
+
+        @Override
+        public Object postProcessAfterInitialization(Object bean, String beanName) {
+            if (bean instanceof top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient delegate
+                    && !(bean instanceof TianquanSessionAwareRbac3Client)) {
+                LOG.info("Wrapped Rbac3AuthorizationClient [{}] with TianquanSessionAwareRbac3Client", beanName);
+                return new TianquanSessionAwareRbac3Client(delegate);
+            }
+            return bean;
+        }
+    }
+
+    private static final class TianquanSessionAwareRbac3Client
+            implements top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient {
+        private final top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient delegate;
+
+        TianquanSessionAwareRbac3Client(
+                top.egon.cola.platform.tianquan.jianshen.starter.client.Rbac3AuthorizationClient delegate) {
+            this.delegate = delegate;
+        }
+
+        private top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot bridgedSnapshot(
+                top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal identity) {
+            if (identity == null || identity.tokenId() == null
+                    || !identity.tokenId().startsWith(YaoguangTianquanSessionBridgeFilter.TOKEN_ID_PREFIX)) {
+                return null;
+            }
+            var snapshot = YaoguangTianquanSessionBridgeFilter.getBridgedSnapshot(identity.tokenId());
+            if (snapshot != null) {
+                return snapshot;
+            }
+            var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.isAuthenticated()
+                    && auth.getPrincipal() instanceof top.egon.cola.platform.tianquan.jianshen.starter.security.Rbac3UserDetails user
+                    && identity.equals(user.identity())) {
+                return user.snapshot();
+            }
+            return null;
+        }
+
+        @Override
+        public top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot fetch(
+                String systemCode,
+                top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal identity) throws InterruptedException {
+            var bridged = bridgedSnapshot(identity);
+            return bridged != null ? bridged : delegate.fetch(systemCode, identity);
+        }
+
+        @Override
+        public top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot fetch(
+                String systemCode,
+                top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal identity,
+                String requestId) throws InterruptedException {
+            var bridged = bridgedSnapshot(identity);
+            return bridged != null ? bridged : delegate.fetch(systemCode, identity, requestId);
+        }
+
+        @Override
+        public top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot fetchCurrentPermission(
+                String systemCode,
+                top.egon.cola.platform.tianquan.shoubing.contract.IdentityPrincipal identity,
+                String userAccessToken,
+                java.time.Duration timeout) throws InterruptedException {
+            var bridged = bridgedSnapshot(identity);
+            return bridged != null ? bridged : delegate.fetchCurrentPermission(systemCode, identity, userAccessToken, timeout);
+        }
+
+        @Override
+        public top.egon.cola.platform.tianquan.jianshen.contract.authorization.ServicePolicySnapshot fetchPolicy(
+                String systemCode,
+                top.egon.cola.platform.tianquan.shoubing.contract.ServiceIdentityPrincipal principal) throws InterruptedException {
+            return delegate.fetchPolicy(systemCode, principal);
+        }
+
+        @Override
+        public top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot fetchDelegated(
+                String systemCode, String tenantId, String subject) throws InterruptedException {
+            return delegate.fetchDelegated(systemCode, tenantId, subject);
+        }
     }
 
     /**
