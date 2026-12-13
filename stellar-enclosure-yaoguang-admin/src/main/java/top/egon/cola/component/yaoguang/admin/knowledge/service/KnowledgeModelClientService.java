@@ -46,6 +46,10 @@ public interface KnowledgeModelClientService {
             @NotEmpty @Size(max = 2)
             List<@NotBlank @Pattern(regexp = "[a-z0-9][a-z0-9-]{0,63}") String> modelKeys);
 
+    default List<java.util.Map<String, Object>> listPublishedModels() {
+        return List.of();
+    }
+
 
     /**
      * 中文说明：执行 embed 操作；只走本地（LOCAL）嵌入 alias 为该知识库的文本批量取向量，

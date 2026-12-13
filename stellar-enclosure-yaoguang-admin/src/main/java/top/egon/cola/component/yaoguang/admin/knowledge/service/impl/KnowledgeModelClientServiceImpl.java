@@ -216,6 +216,41 @@ public class KnowledgeModelClientServiceImpl implements KnowledgeModelClientServ
      * English summary: Reads model policy from the trusted gateway root under the configured credential contract.
      */
     @Override
+    @SuppressWarnings("unchecked")
+    public List<java.util.Map<String, Object>> listPublishedModels() {
+        try {
+            HttpRequest request = authorizedRequest("v1/models", "GET", "", "catalog", null, null).GET().build();
+            HttpResponse<InputStream> response = httpClient().send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream body = response.body()) {
+                if (response.statusCode() != 200) {
+                    log.debug("Yuheng /v1/models returned HTTP {}", response.statusCode());
+                    return List.of();
+                }
+                long ceiling = responseCeiling();
+                byte[] bytes = body.readNBytes((int) Math.min(ceiling, Integer.MAX_VALUE - 1L) + 1);
+                if (bytes.length == 0 || bytes.length > ceiling) {
+                    return List.of();
+                }
+                JsonNode root = objectMapper.readTree(bytes);
+                JsonNode data = root.has("data") ? root.get("data") : root;
+                if (data == null || !data.isArray()) {
+                    return List.of();
+                }
+                List<java.util.Map<String, Object>> out = new ArrayList<>();
+                for (JsonNode item : data) {
+                    if (item != null && item.isObject()) {
+                        out.add(objectMapper.convertValue(item, java.util.Map.class));
+                    }
+                }
+                return out;
+            }
+        } catch (Exception ex) {
+            log.debug("Could not fetch published models from Yuheng: {}", ex.getMessage());
+            return List.of();
+        }
+    }
+
+    @Override
     public List<KnowledgeModelPolicyDTO> describeModels(List<String> modelKeys) {
         List<String> keys = modelKeys.stream().map(StringUtils::trim).distinct().toList();
         if (keys.isEmpty() || keys.size() > 2

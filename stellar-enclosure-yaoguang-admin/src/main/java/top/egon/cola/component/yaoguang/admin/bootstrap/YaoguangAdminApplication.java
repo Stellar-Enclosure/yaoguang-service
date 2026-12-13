@@ -14,7 +14,10 @@ import top.egon.cola.component.common.mybatis.autoconfigure.EgonColaMybatisPlusP
  * 中文说明：摇光知识库与 Wiki 的独立管理宿主，统一使用受守卫 MyBatis-Plus 和本地事务。
  * English summary: Independent knowledge and Wiki host using guarded MyBatis-Plus and local transactions.
  */
-@SpringBootApplication(scanBasePackages = "top.egon.cola.component.yaoguang.admin")
+@SpringBootApplication(scanBasePackages = {
+        "top.egon.cola.component.yaoguang.admin",
+        "top.egon.cola.component.yaoguang.workspace"
+})
 @EnableConfigurationProperties(EgonColaMybatisPlusProperties.class)
 @MapperScan(basePackages = {
         "top.egon.cola.component.yaoguang.admin.knowledge.dao",

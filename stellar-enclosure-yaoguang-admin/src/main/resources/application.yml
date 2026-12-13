@@ -259,6 +259,12 @@ egon:
               type: STANDARD_TENANT_ID
             yaoguang_portal_avatar:
               type: STANDARD_TENANT_ID
+            yaoguang_knowledge_category:
+              type: STANDARD_TENANT_ID
+            yaoguang_knowledge_folder:
+              type: STANDARD_TENANT_ID
+            yaoguang_knowledge_acl:
+              type: STANDARD_TENANT_ID
             ddl_history:
               type: SINGLE
               data-source: yaoguang_0

@@ -193,11 +193,13 @@ public class YaoguangTianquanSessionBridgeFilter extends OncePerRequestFilter {
         String rawBearer = request.getHeader(HttpHeaders.AUTHORIZATION).substring(7).trim();
         HttpServletRequest sanitized = new AuthorizationStrippedRequestWrapper(request);
         VerifiedUserTokenCarrier.set(sanitized, rawBearer);
+        YaoguangTianquanActorHolder.set(actor, rawBearer);
         ACTIVE_BRIDGED_SNAPSHOTS.put(tokenId, snapshot);
         try {
             filterChain.doFilter(sanitized, response);
         } finally {
             ACTIVE_BRIDGED_SNAPSHOTS.remove(tokenId);
+            YaoguangTianquanActorHolder.clear();
             VerifiedUserTokenCarrier.clear(sanitized);
         }
     }

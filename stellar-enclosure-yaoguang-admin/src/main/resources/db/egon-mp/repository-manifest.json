@@ -10,6 +10,11 @@
       "version": "20261129_001",
       "path": "db/egon-mp/20261129_001_yaoguang_portal_avatar.sql",
       "sha256": "98577ea91fe752565db4ea5bb49a2d6a1c77d0f52cc97a266480dc875e087940"
+    },
+    {
+      "version": "20261213_001",
+      "path": "db/egon-mp/20261213_001_yaoguang_tree_category_acl.sql",
+      "sha256": "30dab50c70dda111dfce457b7eb7d0bf62d5a79dc83a4087b6a92774781f089d"
     }
   ]
 }

@@ -15,17 +15,26 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Resolves a verified {@link YaoguangTianquanActor} from an opaque Tianquan session bearer token.
+ * Resolves a verified {@link YaoguangTianquanActor} (including RBAC3 compiled data scopes)
+ * from an opaque Tianquan session bearer token.
  */
 public interface YaoguangTianquanActorResolver {
     YaoguangTianquanActor requireActor(HttpServletRequest request);
+
+    default Map<String, Object> fetchAclPrincipals(String rawBearerToken) {
+        return Map.of("orgs", List.of(), "depts", List.of(), "roles", List.of(), "users", List.of());
+    }
 }
 
 @Slf4j
@@ -75,17 +84,55 @@ class TianquanHttpYaoguangActorResolver implements YaoguangTianquanActorResolver
         return resolved;
     }
 
+    @Override
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> fetchAclPrincipals(String rawBearerToken) {
+        if (rawBearerToken == null || rawBearerToken.isBlank()) {
+            return Map.of("orgs", List.of(), "depts", List.of(), "roles", List.of(), "users", List.of());
+        }
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(tianquanBaseUrl + "/api/v1/tianquan/me/acl-principals"))
+                    .timeout(Duration.ofSeconds(3))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + rawBearerToken)
+                    .header(HttpHeaders.ACCEPT, "application/json")
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                Map<String, Object> env = objectMapper.readValue(resp.body(), new TypeReference<>() {});
+                if (env.get("data") instanceof Map<?, ?> data) {
+                    return (Map<String, Object>) data;
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to load ACL principals from Tianquan: {}", ex.getMessage());
+        }
+        return Map.of("orgs", List.of(), "depts", List.of(), "roles", List.of(), "users", List.of());
+    }
+
     @SuppressWarnings("unchecked")
     private YaoguangTianquanActor fetchFromTianquan(String token) {
         try {
             HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(tianquanBaseUrl + "/api/v1/tianquan/me/permissions"))
+                    .uri(URI.create(tianquanBaseUrl + "/api/v1/tianquan/me/data-scope?appCode=yaoguang"))
                     .timeout(Duration.ofSeconds(3))
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                     .header(HttpHeaders.ACCEPT, "application/json")
                     .GET()
                     .build();
             HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() == 404) {
+                // Graceful fallback to legacy /me/permissions while Tianquan rolls out
+                req = HttpRequest.newBuilder()
+                        .uri(URI.create(tianquanBaseUrl + "/api/v1/tianquan/me/permissions"))
+                        .timeout(Duration.ofSeconds(3))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header(HttpHeaders.ACCEPT, "application/json")
+                        .GET()
+                        .build();
+                resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            }
             if (resp.statusCode() == 401) {
                 throw YaoguangTianquanSessionException.unauthorized("登录会话已失效，请重新登录");
             }
@@ -106,25 +153,86 @@ class TianquanHttpYaoguangActorResolver implements YaoguangTianquanActorResolver
             if (tenantId <= 0) {
                 throw YaoguangTianquanSessionException.unauthorized("未能解析当前租户身份");
             }
-            String tenantCode = data.get("tenantCode") == null ? "" : String.valueOf(data.get("tenantCode"));
+            String tenantCode = str(data.get("tenantCode"));
             boolean superAdmin = Boolean.TRUE.equals(data.get("superAdmin"));
-            Long userId = data.get("userId") instanceof Number n ? n.longValue() : null;
-            String username = data.get("username") == null ? "" : String.valueOf(data.get("username"));
-            LinkedHashSet<String> apps = new LinkedHashSet<>();
-            if (data.get("subscribedApps") instanceof Collection<?> rawApps) {
-                for (Object item : rawApps) {
-                    if (item != null && !String.valueOf(item).isBlank()) {
-                        apps.add(String.valueOf(item).trim());
-                    }
-                }
-            }
-            return new YaoguangTianquanActor(tenantId, tenantCode, superAdmin, userId, username, apps);
+            Long userId = toLong(data.get("userId"));
+            Long staffId = toLong(data.get("staffId"));
+            String username = str(data.get("username"));
+            String realName = str(data.get("realName"));
+            if (realName.isEmpty()) realName = username;
+            Long orgId = toLong(data.get("orgId"));
+            Long deptId = toLong(data.get("deptId"));
+
+            List<Long> extraDeptIds = toLongList(data.get("extraDeptIds"));
+            List<Long> ancestorOrgIds = toLongList(data.get("ancestorOrgIds"));
+            List<Long> ancestorDeptIds = toLongList(data.get("ancestorDeptIds"));
+            Set<String> roleCodes = toStringSet(data.get("roleCodes"));
+            Set<String> apps = toStringSet(data.get("subscribedApps"));
+            Set<String> pageCodes = toStringSet(data.get("pageCodes"));
+            Set<String> actionCodes = toStringSet(data.get("actionCodes"));
+            Map<String, YaoguangTianquanActor.CompiledDataScope> menuScopes = toScopeMap(data.get("menuScopes"));
+            Map<String, YaoguangTianquanActor.CompiledDataScope> actionScopes = toScopeMap(data.get("actionScopes"));
+
+            return new YaoguangTianquanActor(
+                    tenantId, tenantCode, superAdmin, userId, staffId, username, realName,
+                    orgId, deptId, extraDeptIds, ancestorOrgIds, ancestorDeptIds,
+                    roleCodes, apps, pageCodes, actionCodes, menuScopes, actionScopes);
         } catch (YaoguangTianquanSessionException ex) {
             throw ex;
         } catch (Exception ex) {
             log.warn("Failed to verify bearer token with Tianquan at {}: {}", tianquanBaseUrl, ex.getMessage());
             throw YaoguangTianquanSessionException.unauthorized("天权身份校验服务暂不可用");
         }
+    }
+
+    private static String str(Object v) {
+        return v == null ? "" : String.valueOf(v).trim();
+    }
+
+    private static Long toLong(Object v) {
+        if (v instanceof Number n) return n.longValue();
+        if (v != null) {
+            try { return Long.parseLong(String.valueOf(v).trim()); } catch (NumberFormatException ignored) { return null; }
+        }
+        return null;
+    }
+
+    private static List<Long> toLongList(Object raw) {
+        if (!(raw instanceof Collection<?> col)) return List.of();
+        List<Long> out = new ArrayList<>();
+        for (Object item : col) {
+            Long id = toLong(item);
+            if (id != null) out.add(id);
+        }
+        return List.copyOf(out);
+    }
+
+    private static Set<String> toStringSet(Object raw) {
+        if (!(raw instanceof Collection<?> col)) return Set.of();
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        for (Object item : col) {
+            String s = str(item);
+            if (!s.isEmpty()) out.add(s);
+        }
+        return Set.copyOf(out);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, YaoguangTianquanActor.CompiledDataScope> toScopeMap(Object raw) {
+        if (!(raw instanceof Map<?, ?> map)) return Map.of();
+        Map<String, YaoguangTianquanActor.CompiledDataScope> out = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            String key = str(entry.getKey());
+            if (key.isEmpty() || !(entry.getValue() instanceof Map<?, ?> v)) continue;
+            Map<String, Object> vm = (Map<String, Object>) v;
+            out.put(key, new YaoguangTianquanActor.CompiledDataScope(
+                    str(vm.get("scope")).isEmpty() ? "SELF" : str(vm.get("scope")),
+                    Boolean.TRUE.equals(vm.get("all")),
+                    Boolean.TRUE.equals(vm.get("selfOnly")),
+                    toLongList(vm.get("orgIds")),
+                    toLongList(vm.get("deptIds"))));
+        }
+        return Map.copyOf(out);
     }
 
     private static String sha256(String raw) {
