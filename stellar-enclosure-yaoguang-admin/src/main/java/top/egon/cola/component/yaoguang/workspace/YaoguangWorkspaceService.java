@@ -1271,7 +1271,7 @@ public class YaoguangWorkspaceService {
                 "INSERT INTO yaoguang_wiki_revision (id, tenant_id, create_user_id, create_time, update_user_id, update_time, version, "
                         + "kb_id, page_id, title, markdown, tags, links, sources, content_hash, author_actor_id, publication_status, review_status, "
                         + "publication_policy_snapshot, ever_published, revision) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, CAST(? AS jsonb), '[]'::jsonb, '[]'::jsonb, ?, ?, "
+                        + "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, "
                         + "'DRAFT', 'NOT_REQUIRED', 'DIRECT', false, 1)",
                 revId, tid, actor.username(), now, actor.username(), now,
                 kbId, pageId, title, markdown, toJson(tags), sha256Hex(markdown), actor.username());
