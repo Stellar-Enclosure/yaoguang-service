@@ -49,6 +49,6 @@
         UPDATE yaoguang_knowledge_document SET active_revision_id = #{activeRevisionId}, revision = revision + 1,
             version = version + 1, update_user_id = #{et.updateUserId}, update_time = #{et.updateTime,jdbcType=TIMESTAMP}
         WHERE id = #{et.id} AND tenant_id = #{et.tenantId} AND kb_id = #{et.kbId} AND revision = #{expectedRevision}
-            AND deleted_at IS NULL AND version = #{et.version}
+            AND deleted_at IS NULL AND version = #{MP_OPTLOCK_VERSION_ORIGINAL}
     </update>
 </mapper>

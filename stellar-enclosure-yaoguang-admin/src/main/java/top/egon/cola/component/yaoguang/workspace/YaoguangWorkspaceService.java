@@ -1269,12 +1269,12 @@ public class YaoguangWorkspaceService {
 
         jdbc().update(
                 "INSERT INTO yaoguang_wiki_revision (id, tenant_id, create_user_id, create_time, update_user_id, update_time, version, "
-                        + "kb_id, page_id, title, markdown, tags, links, sources, publication_status, review_status, "
+                        + "kb_id, page_id, title, markdown, tags, links, sources, content_hash, author_actor_id, publication_status, review_status, "
                         + "publication_policy_snapshot, ever_published, revision) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, CAST(? AS jsonb), '[]'::jsonb, '[]'::jsonb, "
+                        + "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, CAST(? AS jsonb), '[]'::jsonb, '[]'::jsonb, ?, ?, "
                         + "'DRAFT', 'NOT_REQUIRED', 'DIRECT', false, 1)",
                 revId, tid, actor.username(), now, actor.username(), now,
-                kbId, pageId, title, markdown, toJson(tags));
+                kbId, pageId, title, markdown, toJson(tags), sha256Hex(markdown), actor.username());
 
         jdbc().update(
                 "UPDATE yaoguang_wiki_page SET draft_revision_id = ?, update_time = ? WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL",
@@ -1311,7 +1311,7 @@ public class YaoguangWorkspaceService {
         args.add((safePage - 1) * safeSize);
 
         List<Map<String, Object>> rows = jdbc().queryForList(
-                "SELECT id, kb_id, job_type, resource_id, status, stage, attempt, error_code, retry_of_job_id, revision, create_time, update_time "
+                "SELECT id, kb_id, type, resource_id, status, stage, attempt, error_code, retry_of_job_id, revision, create_time, update_time "
                         + "FROM yaoguang_knowledge_job WHERE tenant_id = ? AND deleted_at IS NULL AND kb_id IN (" + inClause + ")" + statusClause
                         + "ORDER BY create_time DESC, id DESC LIMIT ? OFFSET ?",
                 args.toArray());
@@ -1323,7 +1323,7 @@ public class YaoguangWorkspaceService {
             item.put("id", String.valueOf(toLong(r.get("id"))));
             item.put("kbId", String.valueOf(kid));
             item.put("kbName", kbNames.getOrDefault(kid, ""));
-            item.put("type", str(r.get("job_type")));
+            item.put("type", str(r.get("type")));
             item.put("resourceId", r.get("resource_id") == null ? null : String.valueOf(toLong(r.get("resource_id"))));
             item.put("status", str(r.get("status")));
             item.put("stage", str(r.get("stage")));
@@ -1739,6 +1739,16 @@ public class YaoguangWorkspaceService {
             m.put("vectorScore", vectorScore == null ? null : Math.round(vectorScore * 10000.0) / 10000.0);
             m.put("keywordMatched", keywordMatched);
             return m;
+        }
+    }
+
+    private static String sha256Hex(String input) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest((input == null ? "" : input).getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
 }
