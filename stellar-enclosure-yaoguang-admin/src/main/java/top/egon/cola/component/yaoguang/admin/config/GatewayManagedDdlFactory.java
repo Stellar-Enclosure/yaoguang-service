@@ -161,10 +161,17 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
     private List<EgonColaDdlTargetBO> targets(Map<String, DataSource> physical,
                                               EgonColaShardingTopologyValidator.TopologyBO topology,
                                               EgonColaDdlManifestBO manifest) {
-        // Only the avatar table was added. Preserve the identical Outbox routes and its installed history.
-        var priorProfiles = new java.util.TreeMap<>(topology.profiles());
-        priorProfiles.remove("yaoguang_portal_avatar");
-        String previousFingerprint = EgonColaShardingTopologyValidator.fingerprint(priorProfiles, topology.schemas());
+        // Preserve installed history compatibility across additive table evolutions (avatar + workspace tree/category/acl).
+        var preWorkspaceProfiles = new java.util.TreeMap<>(topology.profiles());
+        preWorkspaceProfiles.remove("yaoguang_knowledge_category");
+        preWorkspaceProfiles.remove("yaoguang_knowledge_folder");
+        preWorkspaceProfiles.remove("yaoguang_knowledge_acl");
+        String preWorkspaceFingerprint = EgonColaShardingTopologyValidator.fingerprint(preWorkspaceProfiles, topology.schemas());
+
+        var preAvatarProfiles = new java.util.TreeMap<>(preWorkspaceProfiles);
+        preAvatarProfiles.remove("yaoguang_portal_avatar");
+        String preAvatarFingerprint = EgonColaShardingTopologyValidator.fingerprint(preAvatarProfiles, topology.schemas());
+
         List<EgonColaDdlTargetBO> targets = new ArrayList<>();
         for (EgonColaShardingProperties.PhysicalDataSourceProperties dataSource : shardingProperties.getDataSources()) {
             if (!EgonColaShardingProperties.DataSourceRoleEnum.PRIMARY.equals(dataSource.role())) {
@@ -177,10 +184,10 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
             }
             targets.add(new EgonColaDdlTargetBO(dataSource.name(), schema,
                     EgonColaDdlTargetBO.RoleEnum.SHARD, physicalDataSource, manifest, topology.fingerprint(),
-                    java.util.Set.of(previousFingerprint)));
+                    java.util.Set.of(preWorkspaceFingerprint, preAvatarFingerprint)));
             targets.add(new EgonColaDdlTargetBO(dataSource.name(), "egon_outbox",
                     EgonColaDdlTargetBO.RoleEnum.MASTER_DATA, physicalDataSource,
-                    readManifest("db/egon-outbox-mp/manifest.json"), previousFingerprint));
+                    readManifest("db/egon-outbox-mp/manifest.json"), preAvatarFingerprint));
         }
         if (targets.isEmpty()) {
             throw new EgonColaMybatisPlusConfigurationException("DDL_PRIMARY_TARGET_UNRESOLVED");
