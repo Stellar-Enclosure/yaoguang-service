@@ -26,6 +26,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActorResolver;
 import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanSessionBridgeFilter;
+import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerifier;
 import top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionPolicyRegistry;
 import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpBearerAuthenticationFilter;
 import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpEndpointAuthenticationPolicy;
@@ -150,7 +151,8 @@ public class GatewayAdminSecurityConfiguration {
             @Qualifier("idpSecurityObservationFilter") ObjectProvider<IdpSecurityObservationFilter> observations,
             ObjectProvider<YaoguangTianquanActorResolver> tianquanActorResolvers,
             ObjectProvider<PermissionPolicyRegistry> policyRegistries,
-            ObjectProvider<GatewayPersistenceProperties> persistencePropertiesProvider)
+            ObjectProvider<GatewayPersistenceProperties> persistencePropertiesProvider,
+            ObjectProvider<TianquanJwtVerifier> tianquanJwtVerifiers)
             throws Exception {
         IdpBearerAuthenticationFilter idpFilter = idpFilters.getIfAvailable();
         Rbac3BearerAuthenticationFilter rbac3Filter = rbac3Filters.getIfAvailable();
@@ -180,12 +182,14 @@ public class GatewayAdminSecurityConfiguration {
                 && serviceAuthorityFilter != null) {
             http.addFilterBefore(idpFilter, AnonymousAuthenticationFilter.class);
             var tianquanActorResolver = tianquanActorResolvers.getIfAvailable();
-            if (tianquanActorResolver != null) {
+            var tianquanJwtVerifier = tianquanJwtVerifiers.getIfAvailable();
+            if (tianquanActorResolver != null || tianquanJwtVerifier != null) {
                 http.addFilterBefore(
                         new YaoguangTianquanSessionBridgeFilter(
                                 tianquanActorResolver,
                                 policyRegistries.getIfAvailable(),
-                                persistencePropertiesProvider.getIfAvailable()),
+                                persistencePropertiesProvider.getIfAvailable(),
+                                tianquanJwtVerifier),
                         IdpBearerAuthenticationFilter.class);
             }
             var observation = observations.getIfAvailable();
