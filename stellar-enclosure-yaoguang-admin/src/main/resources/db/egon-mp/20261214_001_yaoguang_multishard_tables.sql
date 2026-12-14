@@ -137,9 +137,9 @@ BEGIN
             );
         END IF;
 
-        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_wiki_page_current_rev_' || suffix) THEN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_wiki_page_draft_rev_' || suffix) THEN
             EXECUTE format(
-                'ALTER TABLE public.yaoguang_wiki_page_%1$s ADD CONSTRAINT fk_wiki_page_current_rev_%1$s FOREIGN KEY (tenant_id, kb_id, id, current_revision_id) REFERENCES public.yaoguang_wiki_revision_%1$s (tenant_id, kb_id, page_id, id) DEFERRABLE INITIALLY DEFERRED',
+                'ALTER TABLE public.yaoguang_wiki_page_%1$s ADD CONSTRAINT fk_wiki_page_draft_rev_%1$s FOREIGN KEY (tenant_id, kb_id, id, draft_revision_id) REFERENCES public.yaoguang_wiki_revision_%1$s (tenant_id, kb_id, page_id, id) DEFERRABLE INITIALLY DEFERRED',
                 suffix
             );
         END IF;
