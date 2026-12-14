@@ -34,6 +34,16 @@
             </dependency>
             <dependency>
                 <groupId>top.egon</groupId>
+                <artifactId>stellar-enclosure-yuheng-contract</artifactId>
+                <version>0.0.3</version>
+            </dependency>
+            <dependency>
+                <groupId>top.egon</groupId>
+                <artifactId>stellar-enclosure-yuheng-starter-openapi</artifactId>
+                <version>0.0.3</version>
+            </dependency>
+            <dependency>
+                <groupId>top.egon</groupId>
                 <artifactId>stellar-enclosure-yuheng-starter-openapi-webmvc</artifactId>
                 <version>0.0.3</version>
             </dependency>
