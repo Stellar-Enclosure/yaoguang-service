@@ -35,11 +35,13 @@ springdoc:
     enabled: ${YAOGUANG_ADMIN_HTTP_OPENAPI_ENABLED:false}
     version: OPENAPI_3_1
   group-configs:
-    - group: stellar-enclosure-yaoguang-admin
+    - group: yaoguang-admin
       paths-to-match:
         - /api/v1/yuheng/admin/knowledge-bases/**
         - /api/v1/yuheng/admin/knowledge-jobs/**
+        - /api/v1/yuheng/admin/workspace/**
         - /api/v1/yaoguang/auth/bootstrap
+        - /api/v1/authorization/**
 
 management:
   tracing:
@@ -329,14 +331,23 @@ egon:
           enabled: false
       yuheng:
         openapi:
-          enabled: ${YAOGUANG_ADMIN_HTTP_OPENAPI_ENABLED:false}
+          enabled: ${YUHENG_OPENAPI_REPORTING_ENABLED:${YAOGUANG_ADMIN_HTTP_OPENAPI_ENABLED:false}}
           published-groups:
-            - stellar-enclosure-yaoguang-admin
+            - yaoguang-admin
           biz-code: ${YAOGUANG_ADMIN_RESOURCE_BIZ_CODE:xingyuan}
-          application-code: ${YAOGUANG_ADMIN_RESOURCE_APP_CODE:stellar-enclosure-yaoguang-admin}
+          application-code: ${YAOGUANG_ADMIN_RESOURCE_APP_CODE:yaoguang-admin}
+          application-name: ${YAOGUANG_ADMIN_APPLICATION_NAME:Yaoguang Admin}
+          env: ${DEPLOYMENT_ENV:local}
+          namespace: ${DEPLOYMENT_NAMESPACE:default}
           resource-uri: ${YAOGUANG_ADMIN_RESOURCE_URI:}
-          artifact-version: ${YAOGUANG_ADMIN_VERSION:local}
+          artifact-version: ${YAOGUANG_ADMIN_VERSION:0.0.1}
           build-id: ${YAOGUANG_ADMIN_BUILD_ID:local}
+          reporting:
+            admin-base-url: ${YUHENG_ADMIN_BASE_URL:}
+            access-key: ${YUHENG_REPORT_ACCESS_KEY:}
+            secret-key: ${YUHENG_REPORT_SECRET_KEY:}
+            ca-cert-file: ${YUHENG_REPORT_CA_CERT_FILE:}
+            fail-fast: ${YUHENG_OPENAPI_REPORT_FAIL_FAST:false}
 
 management.endpoint.health.group.readiness.include: ["readinessState", "gatewayAdminAuditReadiness"]
 
