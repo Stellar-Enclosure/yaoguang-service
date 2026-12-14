@@ -64,6 +64,7 @@ class GatewayManagedDdlConfigurationTest {
     private static final String SQL_RESOURCE = "db/egon-mp/20261020_001_yaoguang_schema.sql";
     private static final String AVATAR_SQL_RESOURCE = "db/egon-mp/20261129_001_yaoguang_portal_avatar.sql";
     private static final String TREE_ACL_SQL_RESOURCE = "db/egon-mp/20261213_001_yaoguang_tree_category_acl.sql";
+    private static final String MULTISHARD_SQL_RESOURCE = "db/egon-mp/20261214_001_yaoguang_multishard_tables.sql";
     private static final String MANIFEST_RESOURCE = "db/egon-mp/repository-manifest.json";
     private static final String EXPECTED_VERSION = "20261020_001";
     private static final String TECHNICAL_TABLE = "ddl_history";
@@ -162,9 +163,9 @@ class GatewayManagedDdlConfigurationTest {
                 new ObjectMapper().readValue(readResource(MANIFEST_RESOURCE), EgonColaDdlManifestBO.class);
         assertThat(manifest.family()).isEqualTo("web");
         assertThat(manifest.scripts()).extracting(EgonColaDdlManifestBO.ScriptBO::version)
-                .containsExactly(EXPECTED_VERSION, "20261129_001", "20261213_001");
+                .containsExactly(EXPECTED_VERSION, "20261129_001", "20261213_001", "20261214_001");
         assertThat(manifest.scripts()).extracting(EgonColaDdlManifestBO.ScriptBO::path)
-                .containsExactly(SQL_RESOURCE, AVATAR_SQL_RESOURCE, TREE_ACL_SQL_RESOURCE);
+                .containsExactly(SQL_RESOURCE, AVATAR_SQL_RESOURCE, TREE_ACL_SQL_RESOURCE, MULTISHARD_SQL_RESOURCE);
 
         for (var script : manifest.scripts()) {
             Resource[] matches = new PathMatchingResourcePatternResolver().getResources("classpath*:" + script.path());

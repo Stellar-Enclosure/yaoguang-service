@@ -231,43 +231,96 @@ egon:
           config-style: STRATEGY
           transaction-default-type: LOCAL
           data-sources:
+            - name: yaoguang_single
+              logical-name: yaoguang_single
+              role: PRIMARY
+              driver-class-name: org.postgresql.Driver
+              jdbc-url: ${YAOGUANG_SINGLE_DATABASE_URL:${YAOGUANG_DATABASE_URL}}
+              username: ${YAOGUANG_DATABASE_USERNAME}
+              password: ${YAOGUANG_DATABASE_PASSWORD}
             - name: yaoguang_0
               logical-name: yaoguang_0
               role: PRIMARY
               driver-class-name: org.postgresql.Driver
-              jdbc-url: ${YAOGUANG_DATABASE_URL}
+              jdbc-url: ${YAOGUANG_SHARD_0_DATABASE_URL:${YAOGUANG_DATABASE_URL}}
+              username: ${YAOGUANG_DATABASE_USERNAME}
+              password: ${YAOGUANG_DATABASE_PASSWORD}
+            - name: yaoguang_1
+              logical-name: yaoguang_1
+              role: PRIMARY
+              driver-class-name: org.postgresql.Driver
+              jdbc-url: ${YAOGUANG_SHARD_1_DATABASE_URL:${YAOGUANG_DATABASE_URL}}
               username: ${YAOGUANG_DATABASE_USERNAME}
               password: ${YAOGUANG_DATABASE_PASSWORD}
           tables:
             yaoguang_knowledge_base:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_knowledge_document:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_knowledge_revision:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_knowledge_chunk:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_knowledge_job:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_wiki_page:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_wiki_revision:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_idempotency_record:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_audit_log:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_portal_avatar:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_knowledge_category:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_knowledge_folder:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_knowledge_acl:
               type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             ddl_history:
               type: SINGLE
-              data-source: yaoguang_0
+              data-source: yaoguang_single
               schema: public
       # ConfigData can read the immutable local baseline without enabling the HTTP delivery lifecycle.
       tianshu:

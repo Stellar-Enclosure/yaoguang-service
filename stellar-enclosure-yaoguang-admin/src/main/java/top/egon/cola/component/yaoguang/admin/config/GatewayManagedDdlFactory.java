@@ -172,6 +172,19 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
         preAvatarProfiles.remove("yaoguang_portal_avatar");
         String preAvatarFingerprint = EgonColaShardingTopologyValidator.fingerprint(preAvatarProfiles, topology.schemas());
 
+        var compatibleFingerprints = java.util.stream.Stream.of(preWorkspaceFingerprint, preAvatarFingerprint)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        java.util.Set<String> shardLogicalGroups = topology.profiles().values().stream()
+                .filter(profile -> profile.kind() != top.egon.cola.component.common.mybatis.routing.EgonColaRoutingProfileBO.TableKindEnum.SINGLE)
+                .flatMap(profile -> profile.actualNodes().values().stream())
+                .flatMap(List::stream)
+                .map(top.egon.cola.component.common.mybatis.routing.EgonColaPhysicalTargetBO::group)
+                .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
+        boolean emptyProfilesFallback = topology.profiles().isEmpty();
+        boolean hasDedicatedSingleGroup = !emptyProfilesFallback && shardingProperties.getDataSources().stream()
+                .filter(ds -> EgonColaShardingProperties.DataSourceRoleEnum.PRIMARY.equals(ds.role()))
+                .anyMatch(ds -> !shardLogicalGroups.contains(ds.logicalName()));
+
         List<EgonColaDdlTargetBO> targets = new ArrayList<>();
         for (EgonColaShardingProperties.PhysicalDataSourceProperties dataSource : shardingProperties.getDataSources()) {
             if (!EgonColaShardingProperties.DataSourceRoleEnum.PRIMARY.equals(dataSource.role())) {
@@ -182,12 +195,18 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
             if (physicalDataSource == null || schema == null) {
                 throw new EgonColaMybatisPlusConfigurationException("DDL_PRIMARY_TARGET_UNRESOLVED");
             }
-            targets.add(new EgonColaDdlTargetBO(dataSource.name(), schema,
-                    EgonColaDdlTargetBO.RoleEnum.SHARD, physicalDataSource, manifest, topology.fingerprint(),
-                    java.util.Set.of(preWorkspaceFingerprint, preAvatarFingerprint)));
-            targets.add(new EgonColaDdlTargetBO(dataSource.name(), "egon_outbox",
-                    EgonColaDdlTargetBO.RoleEnum.MASTER_DATA, physicalDataSource,
-                    readManifest("db/egon-outbox-mp/manifest.json"), preAvatarFingerprint));
+            boolean isShardGroup = emptyProfilesFallback || shardLogicalGroups.contains(dataSource.logicalName());
+            if (isShardGroup) {
+                targets.add(new EgonColaDdlTargetBO(dataSource.name(), schema,
+                        EgonColaDdlTargetBO.RoleEnum.SHARD, physicalDataSource, manifest, topology.fingerprint(),
+                        compatibleFingerprints));
+            }
+            if (!hasDedicatedSingleGroup || !isShardGroup) {
+                targets.add(new EgonColaDdlTargetBO(dataSource.name(), "egon_outbox",
+                        EgonColaDdlTargetBO.RoleEnum.MASTER_DATA, physicalDataSource,
+                        readManifest("db/egon-outbox-mp/manifest.json"), topology.fingerprint(),
+                        compatibleFingerprints));
+            }
         }
         if (targets.isEmpty()) {
             throw new EgonColaMybatisPlusConfigurationException("DDL_PRIMARY_TARGET_UNRESOLVED");

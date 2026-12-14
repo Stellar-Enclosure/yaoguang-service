@@ -5,6 +5,8 @@
         <id column="id" property="id"/>
         <result column="id" property="id"/>
         <result column="tenant_id" property="tenantId"/>
+        <result column="org_id" property="orgId"/>
+        <result column="dept_id" property="deptId"/>
         <result column="create_user_id" property="createUserId"/>
         <result column="create_time" property="createTime" jdbcType="TIMESTAMP"/>
         <result column="update_user_id" property="updateUserId"/>
@@ -37,7 +39,7 @@
         <result column="ever_published" property="everPublished"/>
         <result column="revision" property="revision"/>
     </resultMap>
-    <sql id="columns">id, tenant_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version, kb_id, page_id, title, markdown, tags, links, sources, content_hash, author_actor_id, generation_job_id, publication_status, review_status, publication_policy_snapshot, publication_version, review_instance_id, reviewer_actor_id, reviewed_at, review_decision_code, published_at, published_by_actor_id, archived_at, archived_by_actor_id, publication_error_code, ever_published, revision</sql>
+    <sql id="columns">id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, deleted_at, version, kb_id, page_id, title, markdown, tags, links, sources, content_hash, author_actor_id, generation_job_id, publication_status, review_status, publication_policy_snapshot, publication_version, review_instance_id, reviewer_actor_id, reviewed_at, review_decision_code, published_at, published_by_actor_id, archived_at, archived_by_actor_id, publication_error_code, ever_published, revision</sql>
     <select id="selectActiveById" resultMap="WikiRevisionResultMap">
         SELECT <include refid="columns"/> FROM yaoguang_wiki_revision WHERE id = #{id} AND deleted_at IS NULL
     </select>

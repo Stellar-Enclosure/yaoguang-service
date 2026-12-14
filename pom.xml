@@ -24,6 +24,16 @@
         <dependencies>
             <dependency>
                 <groupId>top.egon</groupId>
+                <artifactId>stellar-enclosure-component-common-mybatis-plus-sharding-jdbc-ext-spring-boot-starter</artifactId>
+                <version>0.0.3</version>
+            </dependency>
+            <dependency>
+                <groupId>top.egon</groupId>
+                <artifactId>stellar-enclosure-component-transactional-outbox-starter</artifactId>
+                <version>0.0.3</version>
+            </dependency>
+            <dependency>
+                <groupId>top.egon</groupId>
                 <artifactId>stellar-enclosure-yuheng-starter-openapi-webmvc</artifactId>
                 <version>0.0.2</version>
             </dependency>

@@ -36,10 +36,4 @@ public class KnowledgeFolderPO extends EgonModel<KnowledgeFolderPO> {
 
     @TableField("access_mode")
     private String accessMode;
-
-    @TableField("org_id")
-    private Long orgId;
-
-    @TableField("dept_id")
-    private Long deptId;
 }

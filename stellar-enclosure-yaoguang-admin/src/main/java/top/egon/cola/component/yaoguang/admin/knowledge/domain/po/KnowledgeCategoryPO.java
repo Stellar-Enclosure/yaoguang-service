@@ -39,10 +39,4 @@ public class KnowledgeCategoryPO extends EgonModel<KnowledgeCategoryPO> {
 
     @TableField("status")
     private String status;
-
-    @TableField("org_id")
-    private Long orgId;
-
-    @TableField("dept_id")
-    private Long deptId;
 }
