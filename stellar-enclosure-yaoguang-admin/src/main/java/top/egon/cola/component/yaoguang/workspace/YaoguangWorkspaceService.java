@@ -353,13 +353,16 @@ public class YaoguangWorkspaceService {
         String description = str(body.get("description"));
         String rawEgress = strOrDefault(body.get("egressPolicy"), "LOCAL_ONLY").toUpperCase(Locale.ROOT);
         String egressPolicy = "CLOUD_ALLOWED".equals(rawEgress) ? "CLOUD_ALLOWED" : "LOCAL_ONLY";
-        String chatModelKey = requireText(body, "chatModel", "请选择对话模型");
+        String chatModelKey = strOrDefault(body.get("chatModel"), "openai-chat").trim();
+        if (!chatModelKey.matches("[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}")) {
+            throw badRequest("对话模型别名格式不合法");
+        }
         String embeddingModelKey = requireText(body, "embeddingModel", "请选择嵌入模型");
-        String visionModelKey = str(body.get("visionModel"));
+        String visionModelKey = str(body.get("visionModel")).trim();
 
         // Resolve embedding space & dimensions from Yuheng model policy gateway
-        ResolvedEmbeddingModel embPolicy = resolveEmbeddingModelPolicy(chatModelKey, embeddingModelKey);
-        if (!visionModelKey.isEmpty() && !visionModelKey.matches("[a-z0-9][a-z0-9-]{0,63}")) {
+        ResolvedEmbeddingModel embPolicy = resolveEmbeddingModelPolicy(embeddingModelKey);
+        if (!visionModelKey.isEmpty() && !visionModelKey.matches("[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}")) {
             throw badRequest("视觉模型别名格式不合法");
         }
 
@@ -1966,25 +1969,33 @@ public class YaoguangWorkspaceService {
         long genStart = System.currentTimeMillis();
         String usedModel = chatModel;
         boolean multimodalUsed = false;
+        String outcome = "ANSWERED";
         String answerText;
-        if (!visionImages.isEmpty()) {
-            String candidateVisionModel = !visionModel.isEmpty() ? visionModel : chatModel;
-            try {
-                answerText = modelGatewayClient.generateMultimodal(
-                        candidateVisionModel, egressPolicy, finalPrompt, visionImages, 1200);
-                usedModel = candidateVisionModel;
-                multimodalUsed = true;
-            } catch (Exception visionFallback) {
-                log.debug("Multimodal VQA fell back to OCR/summary grounded text generation model={}: {}",
-                        chatModel, visionFallback.getMessage());
+        try {
+            if (!visionImages.isEmpty()) {
+                String candidateVisionModel = !visionModel.isEmpty() ? visionModel : chatModel;
+                try {
+                    answerText = modelGatewayClient.generateMultimodal(
+                            candidateVisionModel, egressPolicy, finalPrompt, visionImages, 1200);
+                    usedModel = candidateVisionModel;
+                    multimodalUsed = true;
+                } catch (Exception visionFallback) {
+                    log.debug("Multimodal VQA fell back to OCR/summary grounded text generation model={}: {}",
+                            chatModel, visionFallback.getMessage());
+                    answerText = modelGatewayClient.generateText(chatModel, egressPolicy, finalPrompt, 1200);
+                }
+            } else {
                 answerText = modelGatewayClient.generateText(chatModel, egressPolicy, finalPrompt, 1200);
             }
-        } else {
-            answerText = modelGatewayClient.generateText(chatModel, egressPolicy, finalPrompt, 1200);
+        } catch (Exception llmUnavailable) {
+            log.warn("Chat model '{}' is not yet available in Yuheng ({}); returning grounded extractive citations",
+                    chatModel, llmUnavailable.getMessage());
+            outcome = "EXTRACTIVE_FALLBACK";
+            answerText = buildExtractiveFallbackAnswer(hits, chatModel);
         }
         long generateMs = System.currentTimeMillis() - genStart;
 
-        out.put("outcome", "ANSWERED");
+        out.put("outcome", outcome);
         out.put("answer", answerText);
         out.put("citations", hits);
         out.put("model", usedModel);
@@ -2419,9 +2430,26 @@ public class YaoguangWorkspaceService {
         return items;
     }
 
-    private ResolvedEmbeddingModel resolveEmbeddingModelPolicy(String chatModelKey, String embeddingModelKey) {
+    private static String buildExtractiveFallbackAnswer(List<Map<String, Object>> hits, String chatModel) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("已通过多租户混合检索（bge-m3 HNSW + 分词全文 RRF）命中 ").append(hits.size())
+                .append(" 条授权依据（注：玉衡对话模型 `").append(chatModel)
+                .append("` 暂未接入或不可用，以下直接列出高置信度原文与多模态摘要证据）：\n\n");
+        int limit = Math.min(3, hits.size());
+        for (int i = 0; i < limit; i++) {
+            Map<String, Object> h = hits.get(i);
+            sb.append("[").append(i + 1).append("] **").append(h.get("kbName")).append(" / ").append(h.get("title")).append("**");
+            if (h.get("pageNo") != null) {
+                sb.append("（第 ").append(h.get("pageNo")).append(" 页）");
+            }
+            sb.append("\n").append(str(h.get("excerpt"))).append("\n\n");
+        }
+        return sb.toString().trim();
+    }
+
+    private ResolvedEmbeddingModel resolveEmbeddingModelPolicy(String embeddingModelKey) {
         List<KnowledgeModelPolicyDTO> policies = modelGatewayClient.describeModels(
-                List.of(chatModelKey.trim(), embeddingModelKey.trim()));
+                List.of(embeddingModelKey.trim()));
         KnowledgeModelPolicyDTO emb = policies.stream()
                 .filter(p -> embeddingModelKey.trim().equals(p.getModelKey()))
                 .findFirst()
