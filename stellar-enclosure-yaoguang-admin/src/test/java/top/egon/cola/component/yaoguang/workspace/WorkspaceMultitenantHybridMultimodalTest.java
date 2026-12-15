@@ -320,6 +320,50 @@ class WorkspaceMultitenantHybridMultimodalTest {
         assertThat(s3Storage.readBytes("INLINE", null, sample)).isEqualTo(sample);
     }
 
+    @Test
+    void shardingSpherePostgreSqlParserAcceptsAllWorkspaceHybridAndMultimodalQueries() throws Exception {
+        java.nio.file.Path wsRoot = java.nio.file.Path.of("src/main/java/top/egon/cola/component/yaoguang/workspace");
+        String serviceSrc = java.nio.file.Files.readString(wsRoot.resolve("YaoguangWorkspaceService.java"), StandardCharsets.UTF_8);
+        String workerSrc = java.nio.file.Files.readString(wsRoot.resolve("worker/WorkspaceMultimodalIngestionService.java"), StandardCharsets.UTF_8);
+        assertThat(serviceSrc).doesNotContain("CAST(?").doesNotContain("<=>");
+        assertThat(workerSrc).doesNotContain("CAST(?").doesNotContain("<=>");
+
+        var parser = new org.apache.shardingsphere.sql.parser.engine.api.SQLParserEngine(
+                "PostgreSQL", new org.apache.shardingsphere.sql.parser.engine.api.CacheOption(128, 1024));
+        var visitor = new org.apache.shardingsphere.sql.parser.engine.api.SQLStatementVisitorEngine("PostgreSQL");
+        List<String> representativeQueries = List.of(
+                "INSERT INTO yaoguang_knowledge_base (id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, version, "
+                        + "name, description, owner_actor_id, members, egress_policy, chat_model, vision_model, embedding_model, embedding_space_id, dimensions, "
+                        + "kb_scope, chunk_strategy, chunk_size, chunk_overlap, visibility, revision) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                "INSERT INTO yaoguang_knowledge_chunk (id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, version, "
+                        + "kb_id, revision_id, chunk_index, content, metadata, content_hash, embedding_space_id, dimensions, embedding, folder_id, category_id, "
+                        + "modality, asset_id, page_no, heading_path, revision) "
+                        + "VALUES (?, ?, ?, ?, 'multimodal-worker', ?, 'multimodal-worker', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                "UPDATE yaoguang_knowledge_chunk SET search_tsv = tsvector_concat(tsvector_concat(tsvector_concat("
+                        + "setweight(to_tsvector('simple', ?), 'A'), setweight(to_tsvector('simple', ?), 'B')), "
+                        + "setweight(to_tsvector('simple', ?), 'C')), setweight(to_tsvector('simple', ?), 'D')) "
+                        + "WHERE tenant_id = ? AND kb_id = ? AND id = ? AND deleted_at IS NULL",
+                "SELECT c.id AS chunk_id, c.chunk_index, c.modality, c.asset_id, c.page_no, c.heading_path, "
+                        + "r.document_id, r.id AS rev_id, r.content_hash, left(c.content, 1200) AS excerpt, a.ocr_text, a.visual_summary, "
+                        + "1 - cosine_distance(c.embedding, ?) AS vec_score "
+                        + "FROM yaoguang_knowledge_chunk c "
+                        + "JOIN yaoguang_knowledge_revision r ON r.id = c.revision_id AND r.kb_id = c.kb_id AND r.tenant_id = c.tenant_id AND r.deleted_at IS NULL "
+                        + "JOIN yaoguang_knowledge_document d ON d.id = r.document_id AND d.kb_id = r.kb_id AND d.tenant_id = r.tenant_id AND d.deleted_at IS NULL AND d.active_revision_id = r.id "
+                        + "LEFT JOIN yaoguang_knowledge_asset a ON a.id = c.asset_id AND a.kb_id = c.kb_id AND a.tenant_id = c.tenant_id AND a.deleted_at IS NULL "
+                        + "WHERE c.tenant_id = ? AND c.kb_id = ? AND c.deleted_at IS NULL AND c.embedding_space_id = ? AND c.dimensions = ? "
+                        + "AND (? = 'ALL' OR c.modality = ?) AND d.id IN (101,102) "
+                        + "ORDER BY cosine_distance(c.embedding, ?) ASC, c.id ASC LIMIT ?",
+                "SELECT c.id AS chunk_id, ts_rank_cd(c.search_tsv, to_tsquery('simple', ?), 32) AS fts_score "
+                        + "FROM yaoguang_knowledge_chunk c WHERE c.tenant_id = ? AND c.kb_id = ? AND c.deleted_at IS NULL "
+                        + "AND c.search_tsv @@ to_tsquery('simple', ?) ORDER BY fts_score DESC, c.id ASC LIMIT ?"
+        );
+        for (String sql : representativeQueries) {
+            org.apache.shardingsphere.sql.parser.statement.core.statement.SQLStatement stmt = visitor.visit(parser.parse(sql, false));
+            assertThat(stmt).isNotNull();
+        }
+    }
+
     private static byte[] createSamplePng(int w, int h, Color color) throws Exception {
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();

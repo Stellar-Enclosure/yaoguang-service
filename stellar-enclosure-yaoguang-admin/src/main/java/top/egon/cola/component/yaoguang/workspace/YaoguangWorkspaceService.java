@@ -397,7 +397,7 @@ public class YaoguangWorkspaceService {
                             + "name, description, owner_actor_id, members, egress_policy, chat_model, vision_model, "
                             + "embedding_model, embedding_space_id, dimensions, kb_scope, chunk_strategy, chunk_size, chunk_overlap, "
                             + "visibility, revision) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
                     kbId, targetTenantId, safeOrg(finalOrgId), safeOrg(finalDeptId),
                     ownerActorId, now, ownerActorId, now,
                     name, description, ownerActorId, toJson(initialMembers),
@@ -1077,7 +1077,7 @@ public class YaoguangWorkspaceService {
             new TransactionTemplate(transactionManager).executeWithoutResult(tx ->
                     jdbc().update(
                             "UPDATE yaoguang_knowledge_document SET title = ?, source_type = ?, folder_id = ?, category_id = ?, "
-                                    + "tags = CAST(? AS jsonb), rag_enabled = ?, access_mode = ?, update_user_id = ?, update_time = ?, version = version + 1 "
+                                    + "tags = ?, rag_enabled = ?, access_mode = ?, update_user_id = ?, update_time = ?, version = version + 1 "
                                     + "WHERE tenant_id = ? AND kb_id = ? AND id = ? AND deleted_at IS NULL",
                             title, sourceType, folderId, categoryId, toJson(tags), ragEnabled, accessMode,
                             actor.username(), Timestamp.from(Instant.now()), tid, kbId, docId));
@@ -1630,17 +1630,15 @@ public class YaoguangWorkspaceService {
             callInTenant(plan.ownerTenantId(), actor.username(), () -> {
                 String inClause = plan.readableDocIds().stream().map(String::valueOf).collect(Collectors.joining(","));
 
-                // Leg A: HNSW Index-Backed Dense Vector Search
+                // Leg A: Dense Vector Cosine Similarity Search (ShardingSphere 5.5.3 safe cosine_distance function)
                 String vecCacheKey = plan.embeddingModel() + ":" + plan.dimensions();
                 if (("VECTOR".equals(searchMode) || "HYBRID".equals(searchMode)) && vectorByModelDim.containsKey(vecCacheKey)) {
                     String vecLit = toPgVectorLiteral(vectorByModelDim.get(vecCacheKey));
-                    String vecExpr = vectorDistanceSqlExpr(plan.dimensions());
-                    String vecCast = vectorCastSqlExpr(plan.dimensions());
                     List<Map<String, Object>> vRows = jdbc().queryForList(
                             "SELECT c.id AS chunk_id, c.chunk_index, c.modality, c.asset_id, c.page_no, c.heading_path, "
                                     + "r.document_id, r.id AS rev_id, r.content_hash, left(c.content, 1200) AS excerpt, "
                                     + "a.ocr_text, a.visual_summary, "
-                                    + "1 - (" + vecExpr + " <=> " + vecCast + ") AS vec_score "
+                                    + "1 - cosine_distance(c.embedding, ?) AS vec_score "
                                     + "FROM yaoguang_knowledge_chunk c "
                                     + "JOIN yaoguang_knowledge_revision r ON r.id = c.revision_id AND r.kb_id = c.kb_id AND r.tenant_id = c.tenant_id AND r.deleted_at IS NULL "
                                     + "JOIN yaoguang_knowledge_document d ON d.id = r.document_id AND d.kb_id = r.kb_id AND d.tenant_id = r.tenant_id AND d.deleted_at IS NULL AND d.active_revision_id = r.id "
@@ -1649,7 +1647,7 @@ public class YaoguangWorkspaceService {
                                     + "AND c.embedding_space_id = ? AND c.dimensions = ? "
                                     + "AND (? = 'ALL' OR c.modality = ?) "
                                     + "AND d.id IN (" + inClause + ") "
-                                    + "ORDER BY " + vecExpr + " <=> " + vecCast + " ASC, c.id ASC LIMIT ?",
+                                    + "ORDER BY cosine_distance(c.embedding, ?) ASC, c.id ASC LIMIT ?",
                             vecLit, plan.ownerTenantId(), plan.kbId(), plan.embeddingSpaceId(), plan.dimensions(),
                             modalityFilter, modalityFilter, vecLit, candidateLimit);
                     for (Map<String, Object> vr : vRows) {
@@ -2037,7 +2035,7 @@ public class YaoguangWorkspaceService {
                     "INSERT INTO yaoguang_wiki_revision (id, tenant_id, create_user_id, create_time, update_user_id, update_time, version, "
                             + "kb_id, page_id, title, markdown, tags, links, sources, content_hash, author_actor_id, publication_status, review_status, "
                             + "publication_policy_snapshot, ever_published, revision) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, CAST(? AS jsonb), '[]'::jsonb, '[]'::jsonb, ?, ?, "
+                            + "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, "
                             + "'DRAFT', 'NOT_REQUIRED', 'DIRECT', false, 1)",
                     revId, tid, actor.username(), now, actor.username(), now,
                     kbId, pageId, title, markdown, toJson(tags), sha256Hex(markdown), actor.username());
@@ -2577,19 +2575,6 @@ public class YaoguangWorkspaceService {
         return new KbRow(toLong(r.get("id")), str(r.get("owner_actor_id")), str(r.get("create_user_id")),
                 toLongNullable(r.get("org_id")), toLongNullable(r.get("dept_id")),
                 strOrDefault(r.get("visibility"), "PRIVATE"), str(r.get("members_json")));
-    }
-
-    /** Matches partial expression HNSW indexes (1024d for bge-m3, 1536d for OpenAI) while supporting arbitrary dimensions. */
-    private static String vectorDistanceSqlExpr(int dimensions) {
-        if (dimensions == 1024) return "(c.embedding::vector(1024))";
-        if (dimensions == 1536) return "(c.embedding::vector(1536))";
-        return "c.embedding";
-    }
-
-    private static String vectorCastSqlExpr(int dimensions) {
-        if (dimensions == 1024) return "CAST(? AS vector(1024))";
-        if (dimensions == 1536) return "CAST(? AS vector(1536))";
-        return "CAST(? AS vector)";
     }
 
     private static String buildAssetContentUrl(long kbId, long assetId) {

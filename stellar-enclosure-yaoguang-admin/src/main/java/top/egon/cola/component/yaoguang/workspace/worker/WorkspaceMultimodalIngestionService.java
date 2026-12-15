@@ -237,7 +237,7 @@ public class WorkspaceMultimodalIngestionService {
                                 + "id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, version, "
                                 + "kb_id, file_name, title, source_type, folder_id, category_id, tags, rag_enabled, access_mode, "
                                 + "chunk_strategy, asset_count, revision) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, 0, 1)",
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)",
                         docId, req.tenantId(), safeOrg(req.orgId()), safeOrg(req.deptId()),
                         req.actorId(), now, req.actorId(), now,
                         req.kbId(), req.fileName(), req.title(), req.sourceType(), req.folderId(), req.categoryId(),
@@ -256,7 +256,7 @@ public class WorkspaceMultimodalIngestionService {
                             + "id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, version, "
                             + "kb_id, document_id, file_name, media_type, storage_type, storage_key, raw_bytes, byte_count, "
                             + "content_hash, embedding_space_id, dimensions, chunking_config, status, chunk_count, revision) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), 'STAGING', 0, 1)",
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'STAGING', 0, 1)",
                     revisionId, req.tenantId(), safeOrg(req.orgId()), safeOrg(req.deptId()),
                     req.actorId(), now, req.actorId(), now,
                     req.kbId(), docId, req.fileName(), canonicalMedia,
@@ -275,7 +275,7 @@ public class WorkspaceMultimodalIngestionService {
                             + "id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, version, "
                             + "kb_id, type, resource_id, actor_id, payload, idempotency_key, request_hash, "
                             + "status, stage, attempt, next_attempt_at, lease_token, revision) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'DOCUMENT_INGEST', ?, ?, CAST(? AS jsonb), ?, ?, "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'DOCUMENT_INGEST', ?, ?, ?, ?, ?, "
                             + "'QUEUED', 'EXTRACT', 0, ?, 0, 1)",
                     jobId, req.tenantId(), safeOrg(req.orgId()), safeOrg(req.deptId()),
                     req.actorId(), now, req.actorId(), now,
@@ -283,7 +283,7 @@ public class WorkspaceMultimodalIngestionService {
 
             jdbc.update(
                     "UPDATE yaoguang_knowledge_document SET file_name = ?, title = ?, source_type = ?, folder_id = ?, category_id = ?, "
-                            + "tags = CAST(? AS jsonb), rag_enabled = ?, access_mode = ?, chunk_strategy = ?, latest_job_id = ?, "
+                            + "tags = ?, rag_enabled = ?, access_mode = ?, chunk_strategy = ?, latest_job_id = ?, "
                             + "update_user_id = ?, update_time = ?, version = version + 1 "
                             + "WHERE tenant_id = ? AND kb_id = ? AND id = ? AND deleted_at IS NULL",
                     req.fileName(), req.title(), req.sourceType(), req.folderId(), req.categoryId(),
@@ -564,22 +564,28 @@ public class WorkspaceMultimodalIngestionService {
                     if (!c.headingPath().isEmpty()) metaMap.put("headingPath", c.headingPath());
                     if (linkedAssetId != null) metaMap.put("assetId", String.valueOf(linkedAssetId));
 
+                    long chunkId = nextId();
                     jdbc.update(
                             "INSERT INTO yaoguang_knowledge_chunk ("
                                     + "id, tenant_id, org_id, dept_id, create_user_id, create_time, update_user_id, update_time, version, "
                                     + "kb_id, revision_id, chunk_index, content, metadata, content_hash, embedding_space_id, dimensions, "
-                                    + "embedding, folder_id, category_id, modality, asset_id, page_no, heading_path, search_tsv, revision) "
+                                    + "embedding, folder_id, category_id, modality, asset_id, page_no, heading_path, revision) "
                                     + "VALUES (?, ?, ?, ?, 'multimodal-worker', ?, 'multimodal-worker', ?, 0, "
-                                    + "?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, CAST(? AS vector), ?, ?, ?, ?, ?, ?, "
-                                    + "setweight(to_tsvector('simple', ?), 'A') "
-                                    + "|| setweight(to_tsvector('simple', ?), 'B') "
-                                    + "|| setweight(to_tsvector('simple', ?), 'C') "
-                                    + "|| setweight(to_tsvector('simple', ?), 'D'), 1)",
-                            nextId(), tenantId, safeOrg(orgId), safeOrg(deptId), commitAt, commitAt,
+                                    + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                            chunkId, tenantId, safeOrg(orgId), safeOrg(deptId), commitAt, commitAt,
                             kbId, revisionId, c.chunkIndex(), c.content(), toJson(metaMap), c.contentHash(),
                             embeddingSpaceId, dimensions, vecLiteral, folderId, categoryId,
-                            c.modality(), linkedAssetId, c.pageNo(), c.headingPath(),
-                            tsvWeightA, tsvWeightB, tsvWeightC, tsvWeightD);
+                            c.modality(), linkedAssetId, c.pageNo(), c.headingPath());
+                    jdbc.update(
+                            "UPDATE yaoguang_knowledge_chunk SET search_tsv = "
+                                    + "tsvector_concat(tsvector_concat(tsvector_concat("
+                                    + "setweight(to_tsvector('simple', ?), 'A'), "
+                                    + "setweight(to_tsvector('simple', ?), 'B')), "
+                                    + "setweight(to_tsvector('simple', ?), 'C')), "
+                                    + "setweight(to_tsvector('simple', ?), 'D')) "
+                                    + "WHERE tenant_id = ? AND kb_id = ? AND id = ? AND deleted_at IS NULL",
+                            tsvWeightA, tsvWeightB, tsvWeightC, tsvWeightD,
+                            tenantId, kbId, chunkId);
                 }
 
                 jdbc.update(
@@ -603,7 +609,7 @@ public class WorkspaceMultimodalIngestionService {
 
                 jdbc.update(
                         "UPDATE yaoguang_knowledge_job SET status = 'SUCCEEDED', stage = 'DONE', attempt = ?, "
-                                + "error_code = NULL, result = CAST(? AS jsonb), update_time = ?, revision = revision + 1, version = version + 1 "
+                                + "error_code = NULL, result = ?, update_time = ?, revision = revision + 1, version = version + 1 "
                                 + "WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL",
                         Math.min(3, prevAttempt + 1), toJson(resultJson), commitAt, tenantId, jobId);
             });
