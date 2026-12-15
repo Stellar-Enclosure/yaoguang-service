@@ -77,6 +77,9 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
         var topology = topologyValidator.validate(shardingProperties, yaml);
         var targets = targets(physical, topology, manifest);
         if (Boolean.TRUE.equals(persistenceProperties.getManagedDdlEnabled())) {
+            for (var target : targets) {
+                reconcileCompatibleOutboxFingerprint(target);
+            }
             ddlRunner.run(targets).stream()
                     .filter(result -> EgonColaDdlResult.StatusEnum.APPLIED.equals(result.status()))
                     .forEach(result -> log.info("managed ddl applied alias={} schema={} version={}",
@@ -95,6 +98,82 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
                     physical, topologyReadyTimeout);
         }
         return topology.yaml();
+    }
+
+    /**
+     * Advances {@code egon_outbox.ddl_history} from a verified compatible pre-additive-table route fingerprint to
+     * {@code target.routeFingerprint()} when all component outbox scripts are already installed.
+     */
+    static void reconcileCompatibleOutboxFingerprint(EgonColaDdlTargetBO target) throws SQLException {
+        if (!"egon_outbox".equals(target.schema()) || target.compatibleRouteFingerprints().isEmpty()) {
+            return;
+        }
+        String historyTable = target.getDdlGenerator().getDdlHistory();
+        try (var connection = target.dataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                try (var existsStmt = connection.prepareStatement("SELECT to_regclass(?)")) {
+                    existsStmt.setQueryTimeout(30);
+                    existsStmt.setString(1, historyTable);
+                    try (var existsRs = existsStmt.executeQuery()) {
+                        if (!existsRs.next() || existsRs.getString(1) == null) {
+                            connection.rollback();
+                            return;
+                        }
+                    }
+                }
+                try (var lockStmt = connection.prepareStatement("LOCK TABLE " + historyTable + " IN SHARE ROW EXCLUSIVE MODE")) {
+                    lockStmt.setQueryTimeout(30);
+                    lockStmt.execute();
+                }
+                int installed = 0;
+                String latestFingerprint = null;
+                try (var statement = connection.prepareStatement(
+                        "SELECT script,type,version,checksum,route_fingerprint,tenant_id FROM "
+                                + historyTable + " ORDER BY version")) {
+                    statement.setQueryTimeout(30);
+                    try (var rows = statement.executeQuery()) {
+                        while (rows.next()) {
+                            if (installed >= target.manifest().scripts().size()) {
+                                connection.rollback();
+                                return;
+                            }
+                            var script = target.manifest().scripts().get(installed++);
+                            String fingerprint = rows.getString(5);
+                            if (!script.path().equals(rows.getString(1)) || !"SQL".equals(rows.getString(2))
+                                    || !script.version().equals(rows.getString(3))
+                                    || !script.sha256().equals(rows.getString(4)) || rows.getLong(6) != 0
+                                    || !(target.routeFingerprint().equals(fingerprint)
+                                        || target.compatibleRouteFingerprints().contains(fingerprint))) {
+                                connection.rollback();
+                                return;
+                            }
+                            latestFingerprint = fingerprint;
+                        }
+                    }
+                }
+                if (installed == target.manifest().scripts().size()
+                        && latestFingerprint != null
+                        && !target.routeFingerprint().equals(latestFingerprint)
+                        && target.compatibleRouteFingerprints().contains(latestFingerprint)) {
+                    for (String compatible : target.compatibleRouteFingerprints()) {
+                        try (var update = connection.prepareStatement(
+                                "UPDATE " + historyTable + " SET route_fingerprint = ? WHERE tenant_id = 0 AND route_fingerprint = ?")) {
+                            update.setQueryTimeout(30);
+                            update.setString(1, target.routeFingerprint());
+                            update.setString(2, compatible);
+                            update.executeUpdate();
+                        }
+                    }
+                    connection.commit();
+                    return;
+                }
+                connection.rollback();
+            } catch (SQLException | RuntimeException failure) {
+                connection.rollback();
+                throw failure;
+            }
+        }
     }
 
     /** Runtime credentials only read history; a pending, changed or foreign schema must be migrated separately. */
