@@ -1653,9 +1653,9 @@ public class YaoguangWorkspaceService {
                                     + "AND c.embedding_space_id = ? AND c.dimensions = ? "
                                     + "AND (? = 'ALL' OR c.modality = ?) "
                                     + "AND d.id IN (" + inClause + ") "
-                                    + "ORDER BY cosine_distance(c.embedding, ?) ASC, c.id ASC LIMIT ?",
+                                    + "ORDER BY vec_score DESC, c.id ASC LIMIT ?",
                             vecLit, plan.ownerTenantId(), plan.kbId(), plan.embeddingSpaceId(), plan.dimensions(),
-                            modalityFilter, modalityFilter, vecLit, candidateLimit);
+                            modalityFilter, modalityFilter, candidateLimit);
                     for (Map<String, Object> vr : vRows) {
                         long cid = toLong(vr.get("chunk_id"));
                         ScoredHit hit = hitByChunkId.computeIfAbsent(cid, k -> buildHit(plan, vr));

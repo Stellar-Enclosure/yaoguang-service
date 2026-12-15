@@ -325,7 +325,7 @@ class WorkspaceMultitenantHybridMultimodalTest {
         java.nio.file.Path wsRoot = java.nio.file.Path.of("src/main/java/top/egon/cola/component/yaoguang/workspace");
         String serviceSrc = java.nio.file.Files.readString(wsRoot.resolve("YaoguangWorkspaceService.java"), StandardCharsets.UTF_8);
         String workerSrc = java.nio.file.Files.readString(wsRoot.resolve("worker/WorkspaceMultimodalIngestionService.java"), StandardCharsets.UTF_8);
-        assertThat(serviceSrc).doesNotContain("CAST(?").doesNotContain("<=>");
+        assertThat(serviceSrc).doesNotContain("CAST(?").doesNotContain("<=>").doesNotContain("ORDER BY cosine_distance");
         assertThat(workerSrc).doesNotContain("CAST(?").doesNotContain("<=>");
 
         var parser = new org.apache.shardingsphere.sql.parser.engine.api.SQLParserEngine(
@@ -353,7 +353,7 @@ class WorkspaceMultitenantHybridMultimodalTest {
                         + "LEFT JOIN yaoguang_knowledge_asset a ON a.id = c.asset_id AND a.kb_id = c.kb_id AND a.tenant_id = c.tenant_id AND a.deleted_at IS NULL "
                         + "WHERE c.tenant_id = ? AND c.kb_id = ? AND c.deleted_at IS NULL AND c.embedding_space_id = ? AND c.dimensions = ? "
                         + "AND (? = 'ALL' OR c.modality = ?) AND d.id IN (101,102) "
-                        + "ORDER BY cosine_distance(c.embedding, ?) ASC, c.id ASC LIMIT ?",
+                        + "ORDER BY vec_score DESC, c.id ASC LIMIT ?",
                 "SELECT c.id AS chunk_id, ts_rank_cd(c.search_tsv, to_tsquery('simple', ?), 32) AS fts_score "
                         + "FROM yaoguang_knowledge_chunk c WHERE c.tenant_id = ? AND c.kb_id = ? AND c.deleted_at IS NULL "
                         + "AND c.search_tsv @@ to_tsquery('simple', ?) ORDER BY fts_score DESC, c.id ASC LIMIT ?"
