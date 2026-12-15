@@ -161,8 +161,12 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
     private List<EgonColaDdlTargetBO> targets(Map<String, DataSource> physical,
                                               EgonColaShardingTopologyValidator.TopologyBO topology,
                                               EgonColaDdlManifestBO manifest) {
-        // Preserve installed history compatibility across additive table evolutions (avatar + workspace tree/category/acl).
-        var preWorkspaceProfiles = new java.util.TreeMap<>(topology.profiles());
+        // Preserve installed history compatibility across additive table evolutions (avatar + workspace tree/category/acl + multimodal asset).
+        var preAssetProfiles = new java.util.TreeMap<>(topology.profiles());
+        preAssetProfiles.remove("yaoguang_knowledge_asset");
+        String preAssetFingerprint = EgonColaShardingTopologyValidator.fingerprint(preAssetProfiles, topology.schemas());
+
+        var preWorkspaceProfiles = new java.util.TreeMap<>(preAssetProfiles);
         preWorkspaceProfiles.remove("yaoguang_knowledge_category");
         preWorkspaceProfiles.remove("yaoguang_knowledge_folder");
         preWorkspaceProfiles.remove("yaoguang_knowledge_acl");
@@ -172,7 +176,7 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
         preAvatarProfiles.remove("yaoguang_portal_avatar");
         String preAvatarFingerprint = EgonColaShardingTopologyValidator.fingerprint(preAvatarProfiles, topology.schemas());
 
-        var compatibleFingerprints = java.util.stream.Stream.of(preWorkspaceFingerprint, preAvatarFingerprint)
+        var compatibleFingerprints = java.util.stream.Stream.of(preAssetFingerprint, preWorkspaceFingerprint, preAvatarFingerprint)
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
         java.util.Set<String> shardLogicalGroups = topology.profiles().values().stream()
                 .filter(profile -> profile.kind() != top.egon.cola.component.common.mybatis.routing.EgonColaRoutingProfileBO.TableKindEnum.SINGLE)

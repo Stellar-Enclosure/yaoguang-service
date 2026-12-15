@@ -15,8 +15,8 @@ spring:
     timeout-per-shutdown-phase: 20s
   servlet:
     multipart:
-      max-file-size: 20MB
-      max-request-size: 21MB
+      max-file-size: ${YAOGUANG_MAX_UPLOAD_SIZE:100MB}
+      max-request-size: ${YAOGUANG_MAX_REQUEST_SIZE:105MB}
   flyway:
     enabled: false
 
@@ -95,6 +95,21 @@ yaoguang:
     model-client:
       base-url: ${YAOGUANG_LLM_BASE_URL:}
       service-token-ref: ${YAOGUANG_LLM_SERVICE_TOKEN_REF:}
+    workspace:
+      control-tenant-code: ${YAOGUANG_CONTROL_TENANT_CODE:control}
+      control-tenant-id: ${YAOGUANG_CONTROL_TENANT_ID:${YAOGUANG_PERSISTENCE_TENANT_ID:119667689788309504}}
+      storage-mode: ${YAOGUANG_KNOWLEDGE_STORAGE_MODE:INLINE}
+      s3-endpoint: ${YAOGUANG_KNOWLEDGE_S3_ENDPOINT:${YAOGUANG_PORTAL_AVATAR_S3_ENDPOINT:}}
+      s3-region: ${YAOGUANG_KNOWLEDGE_S3_REGION:${YAOGUANG_PORTAL_AVATAR_S3_REGION:us-east-1}}
+      s3-bucket: ${YAOGUANG_KNOWLEDGE_S3_BUCKET:${YAOGUANG_PORTAL_AVATAR_S3_BUCKET:business-files}}
+      s3-access-key-id: ${YAOGUANG_KNOWLEDGE_S3_ACCESS_KEY_ID:${YAOGUANG_PORTAL_AVATAR_S3_ACCESS_KEY_ID:}}
+      s3-secret-access-key: ${YAOGUANG_KNOWLEDGE_S3_SECRET_ACCESS_KEY:${YAOGUANG_PORTAL_AVATAR_S3_SECRET_ACCESS_KEY:}}
+      s3-auto-create-bucket: ${YAOGUANG_KNOWLEDGE_S3_AUTO_CREATE_BUCKET:true}
+      max-upload-bytes: ${YAOGUANG_KNOWLEDGE_MAX_UPLOAD_BYTES:104857600}
+      max-pdf-rendered-pages: ${YAOGUANG_KNOWLEDGE_MAX_PDF_RENDERED_PAGES:30}
+      rerank-enabled: ${YAOGUANG_KNOWLEDGE_RERANK_ENABLED:false}
+      rerank-model: ${YAOGUANG_KNOWLEDGE_RERANK_MODEL:}
+      ocr-endpoint: ${YAOGUANG_KNOWLEDGE_OCR_ENDPOINT:}
 
 egon:
   cola:
@@ -316,6 +331,11 @@ egon:
               shard-groups: [yaoguang_0, yaoguang_1]
               tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
             yaoguang_knowledge_acl:
+              type: STANDARD_TENANT_ID
+              sharding-column: tenant_id
+              shard-groups: [yaoguang_0, yaoguang_1]
+              tables-per-group: ${YAOGUANG_SHARDING_TABLES_PER_GROUP:4}
+            yaoguang_knowledge_asset:
               type: STANDARD_TENANT_ID
               sharding-column: tenant_id
               shard-groups: [yaoguang_0, yaoguang_1]

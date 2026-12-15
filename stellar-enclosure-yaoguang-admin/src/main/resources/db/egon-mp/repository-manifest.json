@@ -20,6 +20,11 @@
       "version": "20261214_001",
       "path": "db/egon-mp/20261214_001_yaoguang_multishard_tables.sql",
       "sha256": "8e1761c182c0267a544627e2f29e606c4416d2b56b1969c2a57f1295a2222c23"
+    },
+    {
+      "version": "20261215_001",
+      "path": "db/egon-mp/20261215_001_yaoguang_multitenant_hybrid_multimodal.sql",
+      "sha256": "6e9baa15392b8bf9b35d0e2a4ffbaa8360f8bd0752afc31eb98be4fd1dfbb36b"
     }
   ]
 }

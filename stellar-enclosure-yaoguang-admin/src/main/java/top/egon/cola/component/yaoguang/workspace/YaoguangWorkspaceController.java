@@ -1,9 +1,13 @@
 package top.egon.cola.component.yaoguang.workspace;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -21,18 +25,23 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import top.egon.cola.component.yaoguang.admin.shared.domain.AdminActor;
+import top.egon.cola.component.yaoguang.workspace.YaoguangWorkspaceService.AssetStreamContent;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * REST facade for Yaoguang's structured knowledge workspace:
- * hierarchical categories, KB folder trees, dual-mode file/text/QA authoring,
- * chunk inspection, 3-level data-permission ACLs, manual Wiki authoring,
- * cross-KB job monitoring, and SQL-pushed permission-scoped Retrieval & RAG.
+ * REST facade for Yaoguang's multi-tenant, hybrid-search, and multimodal knowledge workspace:
+ * - Multi-tenant private KBs + official control-maintained PLATFORM_PUBLIC shared vector bases
+ * - Hierarchical categories & KB folder trees with 3-level data-permission ACLs
+ * - Multimodal file/image/PDF/Office upload + online Markdown/QA authoring + inline pasted image assets
+ * - True Hybrid Search (HNSW vector + GIN tsvector FTS + RRF + Rerank), Image-to-Knowledge search, and Multimodal VQA
  */
 @RestController("yaoguangWorkspaceController")
 @RequestMapping("/api/v1/yuheng/admin/workspace")
@@ -48,6 +57,7 @@ import java.util.Map;
 public class YaoguangWorkspaceController {
 
     private final YaoguangWorkspaceService workspaceService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     // ---- Data Scope, Principals, Models ----
 
@@ -65,26 +75,27 @@ public class YaoguangWorkspaceController {
         return workspaceService.getAclPrincipals();
     }
 
-    @Operation(operationId = "yaoguang.workspace.models", summary = "List available embedding and chat models")
+    @Operation(operationId = "yaoguang.workspace.models", summary = "List available embedding, vision, and chat models")
     @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
     @GetMapping("/models")
     public Map<String, Object> models() {
         return Map.of("items", workspaceService.listAvailableModels());
     }
 
-    // ---- Knowledge Bases (Data-Permission Scoped) ----
+    // ---- Knowledge Bases (Multi-Tenant Private + Official Platform Public) ----
 
-    @Operation(operationId = "yaoguang.workspace.listKnowledgeBases", summary = "List data-permission-scoped knowledge bases")
+    @Operation(operationId = "yaoguang.workspace.listKnowledgeBases", summary = "List tenant private and official public knowledge bases")
     @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
     @GetMapping("/knowledge-bases")
     public Map<String, Object> listKnowledgeBases(
             @Parameter(hidden = true) AdminActor actor,
-            @RequestParam(required = false) String search) {
-        List<Map<String, Object>> items = workspaceService.listKnowledgeBases(actor, search);
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String kbScope) {
+        List<Map<String, Object>> items = workspaceService.listKnowledgeBases(actor, search, kbScope);
         return Map.of("items", items, "total", items.size());
     }
 
-    @Operation(operationId = "yaoguang.workspace.createKnowledgeBase", summary = "Create knowledge base in workspace")
+    @Operation(operationId = "yaoguang.workspace.createKnowledgeBase", summary = "Create tenant private or official control public knowledge base")
     @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
     @PostMapping("/knowledge-bases")
     @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:write') and hasAnyAuthority('CAP_yuheng:knowledge:write')")
@@ -94,6 +105,37 @@ public class YaoguangWorkspaceController {
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(workspaceService.createKnowledgeBase(actor, body, idempotencyKey));
+    }
+
+    @Operation(operationId = "yaoguang.workspace.getKnowledgeBase", summary = "Get single tenant private or official public knowledge base detail")
+    @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
+    @GetMapping("/knowledge-bases/{kbId}")
+    public Map<String, Object> getKnowledgeBase(
+            @Parameter(hidden = true) AdminActor actor,
+            @PathVariable long kbId) {
+        return workspaceService.getKnowledgeBase(actor, kbId);
+    }
+
+    @Operation(operationId = "yaoguang.workspace.updateKnowledgeBase", summary = "Update knowledge base configuration")
+    @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
+    @PutMapping("/knowledge-bases/{kbId}")
+    @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:write') and hasAnyAuthority('CAP_yuheng:knowledge:write')")
+    public Map<String, Object> updateKnowledgeBase(
+            @Parameter(hidden = true) AdminActor actor,
+            @PathVariable long kbId,
+            @RequestBody Map<String, Object> body) {
+        return workspaceService.updateKnowledgeBase(actor, kbId, body);
+    }
+
+    @Operation(operationId = "yaoguang.workspace.deleteKnowledgeBase", summary = "Delete knowledge base")
+    @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
+    @DeleteMapping("/knowledge-bases/{kbId}")
+    @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:write') and hasAnyAuthority('CAP_yuheng:knowledge:write')")
+    public ResponseEntity<Void> deleteKnowledgeBase(
+            @Parameter(hidden = true) AdminActor actor,
+            @PathVariable long kbId) {
+        workspaceService.deleteKnowledgeBase(actor, kbId);
+        return ResponseEntity.noContent().build();
     }
 
     // ---- Hierarchical Categories ----
@@ -181,7 +223,7 @@ public class YaoguangWorkspaceController {
         return ResponseEntity.noContent().build();
     }
 
-    // ---- Dual-Mode Documents (File Upload + Online Text / QA_PAIR + Chunks) ----
+    // ---- Multimodal Documents, Inline Assets & Chunks ----
 
     @Operation(operationId = "yaoguang.workspace.listDocuments", summary = "List workspace documents")
     @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
@@ -225,7 +267,7 @@ public class YaoguangWorkspaceController {
         return workspaceService.updateTextDocument(actor, kbId, docId, body, idempotencyKey);
     }
 
-    @Operation(operationId = "yaoguang.workspace.uploadFileDocument", summary = "Upload file document to workspace")
+    @Operation(operationId = "yaoguang.workspace.uploadFileDocument", summary = "Upload multimodal file or image document to workspace")
     @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
     @PostMapping(value = "/knowledge-bases/{kbId}/documents/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:write') and hasAnyAuthority('CAP_yuheng:knowledge:write')")
@@ -241,16 +283,31 @@ public class YaoguangWorkspaceController {
             @RequestParam(defaultValue = "INHERIT") String accessMode,
             @RequestParam(required = false) String documentId,
             @RequestParam(required = false) Long expectedRevision,
+            @RequestParam(required = false) String chunkStrategy,
+            @RequestParam(required = false) Integer chunkSize,
+            @RequestParam(required = false) Integer chunkOverlap,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) throws Exception {
         List<String> tagList = (tags == null || tags.isBlank())
                 ? List.of()
                 : Arrays.stream(tags.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(workspaceService.uploadFileDocument(actor, kbId, file, folderId, categoryId, title, tagList,
-                        ragEnabled, accessMode, documentId, expectedRevision, idempotencyKey));
+                        ragEnabled, accessMode, documentId, expectedRevision, chunkStrategy, chunkSize, chunkOverlap, idempotencyKey));
     }
 
-    @Operation(operationId = "yaoguang.workspace.getDocumentDetail", summary = "Get workspace document detail")
+    @Operation(operationId = "yaoguang.workspace.deleteDocument", summary = "Delete workspace document")
+    @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
+    @DeleteMapping("/knowledge-bases/{kbId}/documents/{docId}")
+    @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:write') and hasAnyAuthority('CAP_yuheng:knowledge:write')")
+    public ResponseEntity<Void> deleteDocument(
+            @Parameter(hidden = true) AdminActor actor,
+            @PathVariable long kbId,
+            @PathVariable long docId) {
+        workspaceService.deleteDocument(actor, kbId, docId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(operationId = "yaoguang.workspace.getDocumentDetail", summary = "Get workspace document detail and multimodal assets")
     @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
     @GetMapping("/knowledge-bases/{kbId}/documents/{docId}/detail")
     public Map<String, Object> getDocumentDetail(
@@ -270,6 +327,34 @@ public class YaoguangWorkspaceController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "50") int size) {
         return workspaceService.listDocumentChunks(actor, kbId, docId, page, size);
+    }
+
+    @Operation(operationId = "yaoguang.workspace.uploadInlineAsset", summary = "Upload inline pasted image asset for online Markdown/Wiki editor")
+    @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
+    @PostMapping(value = "/knowledge-bases/{kbId}/assets/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:write') and hasAnyAuthority('CAP_yuheng:knowledge:write')")
+    public ResponseEntity<Map<String, Object>> uploadInlineAsset(
+            @Parameter(hidden = true) AdminActor actor,
+            @PathVariable long kbId,
+            @RequestPart("file") MultipartFile file) throws Exception {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(workspaceService.uploadInlineAsset(actor, kbId, file));
+    }
+
+    @Operation(operationId = "yaoguang.workspace.getAssetContent", summary = "Stream permission-checked multimodal image asset bytes")
+    @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
+    @GetMapping("/assets/{assetId}/content")
+    public ResponseEntity<byte[]> getAssetContent(
+            @Parameter(hidden = true) AdminActor actor,
+            @PathVariable long assetId,
+            @RequestParam long kbId) {
+        AssetStreamContent content = workspaceService.getAssetContent(actor, kbId, assetId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(content.mimeType()))
+                .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePrivate())
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + content.fileName().replace("\"", "") + "\"")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(content.bytes());
     }
 
     // ---- 3-Level Data Permission ACLs ----
@@ -296,23 +381,66 @@ public class YaoguangWorkspaceController {
         return workspaceService.replaceAcl(actor, kbId, body);
     }
 
-    // ---- Permission-Scoped Retrieval Lab & Fixed Enterprise RAG ----
+    // ---- Multi-Tenant Cross-KB Hybrid Search, Image Search & Multimodal VQA ----
 
-    @Operation(operationId = "yaoguang.workspace.retrieve", summary = "Execute permission-scoped knowledge retrieval")
+    @Operation(operationId = "yaoguang.workspace.retrieve", summary = "Execute permission-scoped hybrid search across tenant private and official public KBs")
     @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
     @PostMapping("/retrieve")
     public Map<String, Object> retrieve(@Parameter(hidden = true) AdminActor actor, @RequestBody Map<String, Object> body) {
         return workspaceService.retrieve(actor, body);
     }
 
-    @Operation(operationId = "yaoguang.workspace.answer", summary = "Execute permission-scoped RAG answer")
+    @Operation(operationId = "yaoguang.workspace.retrieveByImage", summary = "Execute Image-to-Image and Image-to-Knowledge hybrid retrieval")
+    @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
+    @PostMapping(value = "/retrieve/by-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String, Object> retrieveByImage(
+            @Parameter(hidden = true) AdminActor actor,
+            @RequestPart("image") MultipartFile image,
+            @RequestParam("kbIds") String kbIdsRaw,
+            @RequestParam(required = false) String query,
+            @RequestParam(defaultValue = "HYBRID") String searchMode,
+            @RequestParam(defaultValue = "ALL") String modalityFilter,
+            @RequestParam(defaultValue = "8") int topK) throws Exception {
+        List<Long> kbIds = parseCommaOrJsonKbIds(kbIdsRaw);
+        return workspaceService.retrieveByImage(actor, image, query, kbIds, searchMode, modalityFilter, topK);
+    }
+
+    @Operation(operationId = "yaoguang.workspace.answer", summary = "Execute permission-scoped multimodal RAG answer")
     @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
     @PostMapping("/answer")
     public Map<String, Object> answer(@Parameter(hidden = true) AdminActor actor, @RequestBody Map<String, Object> body) {
         return workspaceService.answer(actor, body);
     }
 
-    // ---- Manual Wiki Creation & Cross-KB Jobs ----
+    @Operation(operationId = "yaoguang.workspace.answerMultimodal", summary = "Execute multimodal RAG answer with an attached user question image")
+    @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
+    @PostMapping(value = "/answer/multimodal", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String, Object> answerMultimodal(
+            @Parameter(hidden = true) AdminActor actor,
+            @RequestPart(value = "image", required = false) MultipartFile image,
+            @RequestParam("question") String question,
+            @RequestParam("kbIds") String kbIdsRaw,
+            @RequestParam(defaultValue = "HYBRID") String searchMode,
+            @RequestParam(defaultValue = "ALL") String modalityFilter,
+            @RequestParam(defaultValue = "8") int topK,
+            @RequestParam(required = false) String historyJson) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("question", question);
+        body.put("kbIds", parseCommaOrJsonKbIds(kbIdsRaw).stream().map(String::valueOf).toList());
+        body.put("searchMode", searchMode);
+        body.put("modalityFilter", modalityFilter);
+        body.put("topK", topK);
+        if (historyJson != null && !historyJson.isBlank()) {
+            try {
+                List<Map<String, String>> hist = objectMapper.readValue(historyJson, new TypeReference<>() {});
+                body.put("history", hist);
+            } catch (Exception ignored) {
+            }
+        }
+        return workspaceService.answerMultimodal(actor, image, body);
+    }
+
+    // ---- Manual Wiki Creation & Tenant-Scoped Global Jobs ----
 
     @Operation(operationId = "yaoguang.workspace.createManualWikiPage", summary = "Create manual Wiki page")
     @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
@@ -325,7 +453,7 @@ public class YaoguangWorkspaceController {
         return ResponseEntity.status(HttpStatus.CREATED).body(workspaceService.createManualWikiPage(actor, kbId, body));
     }
 
-    @Operation(operationId = "yaoguang.workspace.listGlobalJobs", summary = "List global knowledge ingestion jobs")
+    @Operation(operationId = "yaoguang.workspace.listGlobalJobs", summary = "List tenant knowledge ingestion jobs")
     @EgonGatewayPolicy(exposure = EgonGatewayPolicy.Exposure.EXTERNAL)
     @GetMapping("/jobs")
     public Map<String, Object> listGlobalJobs(
@@ -335,5 +463,27 @@ public class YaoguangWorkspaceController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
         return workspaceService.listGlobalJobs(actor, kbId, status, page, size);
+    }
+
+    private List<Long> parseCommaOrJsonKbIds(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        String trimmed = raw.trim();
+        List<Long> out = new ArrayList<>();
+        if (trimmed.startsWith("[")) {
+            try {
+                List<String> parsed = objectMapper.readValue(trimmed, new TypeReference<>() {});
+                for (String s : parsed) {
+                    if (s != null && !s.isBlank()) out.add(Long.parseLong(s.trim()));
+                }
+                return out;
+            } catch (Exception ignored) {
+            }
+        }
+        for (String part : trimmed.split(",")) {
+            if (!part.isBlank()) {
+                out.add(Long.parseLong(part.trim()));
+            }
+        }
+        return out;
     }
 }

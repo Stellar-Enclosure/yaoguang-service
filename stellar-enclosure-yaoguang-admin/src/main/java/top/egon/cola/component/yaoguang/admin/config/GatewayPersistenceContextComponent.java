@@ -7,6 +7,8 @@ import org.slf4j.MDC;
 import top.egon.cola.component.common.core.exception.CommonException;
 import top.egon.cola.component.common.mybatis.autoconfigure.EgonColaMybatisPlusProperties;
 import top.egon.cola.component.common.mybatis.exception.EgonColaMybatisPlusConfigurationException;
+import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActor;
+import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActorHolder;
 import top.egon.cola.component.yaoguang.admin.file.config.PortalAvatarProperties;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressRequestContextVO;
 import top.egon.cola.platform.tianquan.shoubing.starter.ingress.TenantIngressRouteKindEnum;
@@ -65,7 +67,48 @@ public final class GatewayPersistenceContextComponent {
      */
     public <T> T call(String claimedIdentityTenantId, Callable<T> work) throws Exception {
         Objects.requireNonNull(work, "work");
+        YaoguangTianquanActor bridgedActor = YaoguangTianquanActorHolder.currentActor();
+        if (bridgedActor != null && claimedIdentityTenantId != null && !claimedIdentityTenantId.isBlank()) {
+            long verifiedTenantId = parsePositiveTenantId(claimedIdentityTenantId);
+            String actorUser = bridgedActor.username() != null && !bridgedActor.username().isBlank()
+                    ? bridgedActor.username()
+                    : persistenceProperties.getServiceUserId();
+            return callAsTenant(verifiedTenantId, actorUser, work);
+        }
         assertClaimedIdentityTenant(claimedIdentityTenantId);
+        return callInInstallation(work);
+    }
+
+    /**
+     * Executes work under an explicitly verified tenant shard context (for multi-tenant workers
+     * and controlled read-only queries against control's PLATFORM_PUBLIC knowledge bases),
+     * strictly restoring any outer MDC tenant and user in a finally block.
+     */
+    public <T> T callAsTenant(long targetTenantId, String userId, Callable<T> work) throws Exception {
+        Objects.requireNonNull(work, "work");
+        if (targetTenantId <= 0L) {
+            throw new EgonColaMybatisPlusConfigurationException("PERSISTENCE_IDENTITY_TENANT_MISMATCH");
+        }
+        String tenantKey = mybatisPlusProperties.getTenantId().getMdcKey();
+        String userKey = mybatisPlusProperties.getAudit().getUserIdMdcKey();
+        String previousTenant = MDC.get(tenantKey);
+        String previousUser = MDC.get(userKey);
+        MDC.put(tenantKey, String.valueOf(targetTenantId));
+        MDC.put(userKey, (userId == null || userId.isBlank()) ? persistenceProperties.getServiceUserId() : userId);
+        try {
+            return work.call();
+        } finally {
+            restore(tenantKey, previousTenant);
+            restore(userKey, previousUser);
+        }
+    }
+
+    /**
+     * Executes service-level egress work (such as acquiring the deployment's M2M OAuth2 token for Yuheng LLM Gateway)
+     * inside the deployment's installation tenant MDC context, restoring the caller's tenant MDC afterwards.
+     */
+    public <T> T callInInstallationService(Callable<T> work) throws Exception {
+        Objects.requireNonNull(work, "work");
         return callInInstallation(work);
     }
 
@@ -118,18 +161,24 @@ public final class GatewayPersistenceContextComponent {
      * 用法 / Usage: 内部辅助 / Internal helper: {@code GatewayPersistenceContextComponent.assertClaimedIdentityTenant(claim)}。
      * @param claimedIdentityTenantId 参数 身份声明租户，可为空；parameter the identity's claimed tenant, possibly absent.
      */
+    private long parsePositiveTenantId(String claimedIdentityTenantId) {
+        try {
+            long parsed = Long.parseLong(claimedIdentityTenantId.trim());
+            if (parsed <= 0L) {
+                throw new NumberFormatException("non-positive tenant id");
+            }
+            return parsed;
+        } catch (NumberFormatException unparseable) {
+            log.error("identity tenant claim '{}' is not a valid positive tenant id", claimedIdentityTenantId);
+            throw new EgonColaMybatisPlusConfigurationException("PERSISTENCE_IDENTITY_TENANT_MISMATCH", unparseable);
+        }
+    }
+
     private void assertClaimedIdentityTenant(String claimedIdentityTenantId) {
         if (claimedIdentityTenantId == null || claimedIdentityTenantId.isBlank()) {
             return;
         }
-        long trusted;
-        try {
-            trusted = Long.parseLong(claimedIdentityTenantId.trim());
-        } catch (NumberFormatException unparseable) {
-            log.error("identity tenant claim '{}' is not a tenant id, refusing to derive persistence tenancy",
-                    claimedIdentityTenantId);
-            throw new EgonColaMybatisPlusConfigurationException("PERSISTENCE_IDENTITY_TENANT_MISMATCH", unparseable);
-        }
+        long trusted = parsePositiveTenantId(claimedIdentityTenantId);
         if (!Objects.equals(persistenceProperties.getIdentityTenantId(), trusted)) {
             log.error("identity tenant claim {} does not equal the deployment identity tenant {}",
                     trusted, persistenceProperties.getIdentityTenantId());
