@@ -86,7 +86,7 @@ class WorkspaceMultitenantHybridMultimodalTest {
                 .setIdentityTenantId(CONTROL_TENANT_ID)
                 .setServiceUserId("yaoguang-svc")
                 .setExpectedSchemaVersion("20261215_001")
-                .setExpectedSchemaSha256("6e9baa15392b8bf9b35d0e2a4ffbaa8360f8bd0752afc31eb98be4fd1dfbb36b")
+                .setExpectedSchemaSha256("b4d755c16240d90031f91dffb53d7ce6927d5e41980bcff6abbeecc7dd2dbe27")
                 .setManagedDdlEnabled(false);
         WorkspaceKnowledgeProperties wsProps = new WorkspaceKnowledgeProperties()
                 .setControlTenantCode("control")
