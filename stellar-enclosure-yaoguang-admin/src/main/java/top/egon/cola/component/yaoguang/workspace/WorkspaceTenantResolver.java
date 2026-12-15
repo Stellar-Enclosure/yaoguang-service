@@ -1,11 +1,13 @@
 package top.egon.cola.component.yaoguang.workspace;
 
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import top.egon.cola.component.common.core.exception.CommonException;
 import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActor;
 import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActorHolder;
+import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActorResolver;
 import top.egon.cola.component.yaoguang.admin.config.GatewayPersistenceProperties;
 import top.egon.cola.component.yaoguang.admin.shared.domain.AdminActor;
 import top.egon.cola.component.yaoguang.workspace.storage.WorkspaceKnowledgeProperties;
@@ -20,15 +22,30 @@ import java.util.Set;
  *   {@code control} tenant governance actors, and read-only accessible/searchable by all subscribed tenants.
  */
 @Component("workspaceTenantResolver")
-@RequiredArgsConstructor
 public class WorkspaceTenantResolver {
 
     public static final String SCOPE_TENANT_PRIVATE = "TENANT_PRIVATE";
     public static final String SCOPE_PLATFORM_PUBLIC = "PLATFORM_PUBLIC";
 
     private final GatewayPersistenceProperties persistenceProperties;
-    @Qualifier(WorkspaceKnowledgeProperties.BEAN_NAME)
     private final WorkspaceKnowledgeProperties workspaceProperties;
+    private final ObjectProvider<YaoguangTianquanActorResolver> actorResolverProvider;
+
+    public WorkspaceTenantResolver(
+            GatewayPersistenceProperties persistenceProperties,
+            WorkspaceKnowledgeProperties workspaceProperties) {
+        this(persistenceProperties, workspaceProperties, null);
+    }
+
+    @Autowired
+    public WorkspaceTenantResolver(
+            GatewayPersistenceProperties persistenceProperties,
+            @Qualifier(WorkspaceKnowledgeProperties.BEAN_NAME) WorkspaceKnowledgeProperties workspaceProperties,
+            ObjectProvider<YaoguangTianquanActorResolver> actorResolverProvider) {
+        this.persistenceProperties = persistenceProperties;
+        this.workspaceProperties = workspaceProperties;
+        this.actorResolverProvider = actorResolverProvider;
+    }
 
     public long controlTenantId() {
         if (workspaceProperties != null && workspaceProperties.getControlTenantId() != null
@@ -50,6 +67,25 @@ public class WorkspaceTenantResolver {
     public YaoguangTianquanActor resolveActor(AdminActor fallbackAdmin) {
         YaoguangTianquanActor actor = YaoguangTianquanActorHolder.currentActor();
         if (actor != null) {
+            if (!actor.superAdmin()
+                    && (actor.roleCodes() == null || actor.roleCodes().isEmpty())
+                    && (actor.actionCodes() == null || actor.actionCodes().isEmpty())
+                    && actor.orgId() == null) {
+                String rawBearer = YaoguangTianquanActorHolder.currentToken();
+                YaoguangTianquanActorResolver resolver =
+                        actorResolverProvider == null ? null : actorResolverProvider.getIfAvailable();
+                if (rawBearer != null && !rawBearer.isBlank() && resolver != null) {
+                    YaoguangTianquanActor enriched = resolver.resolveByToken(rawBearer);
+                    if (enriched != null) {
+                        if (!enriched.hasApp("yaoguang")) {
+                            throw new CommonException(403, "YUHENG_ADMIN_CAPABILITY_REQUIRED",
+                                    "当前租户未开通瑶光知识库与 Wiki 应用权限");
+                        }
+                        YaoguangTianquanActorHolder.set(enriched, rawBearer);
+                        actor = enriched;
+                    }
+                }
+            }
             if (actor.tenantId() > 0L) {
                 return actor;
             }

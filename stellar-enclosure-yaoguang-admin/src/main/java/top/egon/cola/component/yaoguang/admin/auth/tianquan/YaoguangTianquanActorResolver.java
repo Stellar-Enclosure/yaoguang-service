@@ -32,6 +32,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public interface YaoguangTianquanActorResolver {
     YaoguangTianquanActor requireActor(HttpServletRequest request);
 
+    default YaoguangTianquanActor resolveByToken(String rawBearerToken) {
+        return null;
+    }
+
     default Map<String, Object> fetchAclPrincipals(String rawBearerToken) {
         return Map.of("orgs", List.of(), "depts", List.of(), "roles", List.of(), "users", List.of());
     }
@@ -68,7 +72,14 @@ class TianquanHttpYaoguangActorResolver implements YaoguangTianquanActorResolver
         if (token.isEmpty()) {
             throw YaoguangTianquanSessionException.unauthorized("无效的访问令牌");
         }
+        return resolveByToken(token);
+    }
 
+    @Override
+    public YaoguangTianquanActor resolveByToken(String token) {
+        if (token == null || token.isBlank()) {
+            throw YaoguangTianquanSessionException.unauthorized("无效的访问令牌");
+        }
         String key = sha256(token);
         CachedActor cached = cache.get(key);
         long now = System.currentTimeMillis();

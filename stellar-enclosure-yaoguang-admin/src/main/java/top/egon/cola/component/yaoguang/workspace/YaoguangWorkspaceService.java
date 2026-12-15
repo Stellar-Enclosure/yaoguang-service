@@ -144,6 +144,7 @@ public class YaoguangWorkspaceService {
         out.put("canMaintainPlatformPublic", tenantResolver.canMaintainPlatformPublic(actor));
         out.put("controlTenantCode", tenantResolver.controlTenantCode());
         out.put("superAdmin", actor.superAdmin());
+        out.put("tenantAdmin", actor.tenantAdmin());
         out.put("userId", actor.userId());
         out.put("username", actor.username());
         out.put("realName", actor.realName());
@@ -153,7 +154,11 @@ public class YaoguangWorkspaceService {
         out.put("roleCodes", actor.roleCodes());
         out.put("pageCodes", actor.pageCodes());
         out.put("actionCodes", actor.actionCodes());
-        out.put("menuScopes", actor.menuScopes());
+        Map<String, YaoguangTianquanActor.CompiledDataScope> effectiveMenuScopes = actor.menuScopes();
+        if ((effectiveMenuScopes == null || effectiveMenuScopes.isEmpty()) && actor.tenantAdmin()) {
+            effectiveMenuScopes = Map.of("yaoguang.page.knowledge", YaoguangTianquanActor.CompiledDataScope.allScope());
+        }
+        out.put("menuScopes", effectiveMenuScopes);
         out.put("actionScopes", actor.actionScopes());
         return out;
     }
@@ -340,6 +345,7 @@ public class YaoguangWorkspaceService {
             String idempotencyKey) {
         YaoguangTianquanActor actor = currentActor(adminActor);
         if (!actor.superAdmin()
+                && !actor.tenantAdmin()
                 && !actor.hasAction("yaoguang:kb:create")
                 && !actor.hasAction("yaoguang:kb:write")
                 && !actor.hasAction("yuheng:knowledge:write")

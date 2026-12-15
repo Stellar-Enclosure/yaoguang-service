@@ -364,6 +364,62 @@ class WorkspaceMultitenantHybridMultimodalTest {
         }
     }
 
+    @Test
+    void jwtVerifiedTenantAdminIsEnrichedWithTianquanRoleAndCanCreatePrivateKbWhileStillBlockedFromPlatformPublic() {
+        GatewayPersistenceProperties persistence = new GatewayPersistenceProperties();
+        persistence.setTenantId(119667689788309504L);
+        WorkspaceKnowledgeProperties wsProps = new WorkspaceKnowledgeProperties();
+        wsProps.setControlTenantCode("control");
+        wsProps.setControlTenantId(119667689788309504L);
+
+        top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActorResolver mockResolver =
+                new top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActorResolver() {
+                    @Override
+                    public YaoguangTianquanActor requireActor(jakarta.servlet.http.HttpServletRequest request) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public YaoguangTianquanActor resolveByToken(String rawBearerToken) {
+                        return new YaoguangTianquanActor(
+                                2L, "test1", false, 1002L, 1002L, "tenant-admin", "test1 管理员",
+                                201L, 201L, List.of(), List.of(201L), List.of(201L),
+                                Set.of("TENANT_ADMIN"), Set.of("tianquan", "yaoguang"),
+                                Set.of(), Set.of(), java.util.Map.of(), java.util.Map.of());
+                    }
+                };
+
+        org.springframework.beans.factory.support.StaticListableBeanFactory bf =
+                new org.springframework.beans.factory.support.StaticListableBeanFactory();
+        bf.addBean("yaoguangTianquanActorResolver", mockResolver);
+        WorkspaceTenantResolver resolver = new WorkspaceTenantResolver(
+                persistence, wsProps, bf.getBeanProvider(top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActorResolver.class));
+
+        // Minimal JWT-verified actor placed by YaoguangTianquanSessionBridgeFilter
+        YaoguangTianquanActor minimalJwtActor = new YaoguangTianquanActor(
+                2L, "test1", false, 1002L, "tenant-admin", Set.of("yaoguang"));
+        top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActorHolder.set(minimalJwtActor, "jwt-token-test1");
+        try {
+            YaoguangTianquanActor enriched = resolver.resolveActor(null);
+            assertThat(enriched.tenantAdmin()).isTrue();
+            assertThat(enriched.orgId()).isEqualTo(201L);
+            assertThat(enriched.hasAction("yaoguang:kb:create")).isTrue();
+            resolver.assertCanCreateScope(enriched, WorkspaceTenantResolver.SCOPE_TENANT_PRIVATE);
+            assertThatThrownBy(() -> resolver.assertCanCreateScope(enriched, WorkspaceTenantResolver.SCOPE_PLATFORM_PUBLIC))
+                    .isInstanceOf(CommonException.class)
+                    .extracting(ex -> ((CommonException) ex).getCode())
+                    .isEqualTo(403);
+
+            KnowledgeDataPermissionEvaluator evaluator = new KnowledgeDataPermissionEvaluator();
+            KnowledgeDataPermissionEvaluator.KbRow ownKb = new KnowledgeDataPermissionEvaluator.KbRow(
+                    9001L, "other-member", "other-member", 202L, 202L, "PRIVATE", "[]");
+            assertThat(evaluator.evaluateKb(enriched, ownKb, List.of(), "yaoguang.page.knowledge", "yaoguang:kb:manage"))
+                    .isEqualTo(KnowledgeDataPermissionEvaluator.AccessLevel.MANAGER);
+        } finally {
+            top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActorHolder.clear();
+        }
+    }
+
     private static byte[] createSamplePng(int w, int h, Color color) throws Exception {
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();

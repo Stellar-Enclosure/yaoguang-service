@@ -41,6 +41,14 @@ public record YaoguangTianquanActor(
                 Set.of(), Set.of(), Map.of(), Map.of());
     }
 
+    public boolean tenantAdmin() {
+        if (superAdmin) {
+            return true;
+        }
+        return roleCodes != null
+                && (roleCodes.contains("TENANT_ADMIN") || roleCodes.contains("SYSTEM_SUPER_ADMIN"));
+    }
+
     public boolean hasApp(String appCode) {
         if (superAdmin) {
             return true;
@@ -49,23 +57,23 @@ public record YaoguangTianquanActor(
     }
 
     public boolean hasPage(String pageCode) {
-        if (superAdmin) return true;
+        if (superAdmin || tenantAdmin()) return true;
         return pageCodes != null && pageCodes.contains(pageCode);
     }
 
     public boolean hasAction(String actionCode) {
-        if (superAdmin) return true;
+        if (superAdmin || tenantAdmin()) return true;
         return actionCodes != null && actionCodes.contains(actionCode);
     }
 
     public CompiledDataScope menuScope(String menuCode) {
-        if (superAdmin) return CompiledDataScope.allScope();
+        if (superAdmin || tenantAdmin()) return CompiledDataScope.allScope();
         if (menuScopes == null || menuScopes.isEmpty()) return CompiledDataScope.selfScope();
         return menuScopes.getOrDefault(menuCode, CompiledDataScope.selfScope());
     }
 
     public CompiledDataScope actionScope(String actionCode, String fallbackMenuCode) {
-        if (superAdmin) return CompiledDataScope.allScope();
+        if (superAdmin || tenantAdmin()) return CompiledDataScope.allScope();
         if (actionScopes != null && actionScopes.containsKey(actionCode)) {
             return actionScopes.get(actionCode);
         }

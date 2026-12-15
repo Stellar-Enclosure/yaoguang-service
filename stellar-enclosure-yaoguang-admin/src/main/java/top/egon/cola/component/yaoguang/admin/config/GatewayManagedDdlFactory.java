@@ -110,13 +110,20 @@ public final class GatewayManagedDdlFactory implements EgonColaShardingDataSourc
         }
         String historyTable = target.getDdlGenerator().getDdlHistory();
         try (var connection = target.dataSource().getConnection()) {
+            if (connection == null) {
+                return;
+            }
             connection.setAutoCommit(false);
             try {
                 try (var existsStmt = connection.prepareStatement("SELECT to_regclass(?)")) {
+                    if (existsStmt == null) {
+                        connection.rollback();
+                        return;
+                    }
                     existsStmt.setQueryTimeout(30);
                     existsStmt.setString(1, historyTable);
                     try (var existsRs = existsStmt.executeQuery()) {
-                        if (!existsRs.next() || existsRs.getString(1) == null) {
+                        if (existsRs == null || !existsRs.next() || existsRs.getString(1) == null) {
                             connection.rollback();
                             return;
                         }

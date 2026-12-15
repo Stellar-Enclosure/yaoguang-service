@@ -114,7 +114,7 @@ public class KnowledgeDataPermissionEvaluator {
             String menuCode,
             String writeActionCode) {
         if (actor == null || kb == null) return AccessLevel.NONE;
-        if (actor.superAdmin()) return AccessLevel.MANAGER;
+        if (actor.superAdmin() || actor.tenantAdmin()) return AccessLevel.MANAGER;
         String username = safe(actor.username());
         if (!username.isEmpty() && (username.equals(kb.ownerActorId()) || username.equals(kb.createUserId()))) {
             return AccessLevel.MANAGER;
@@ -149,7 +149,7 @@ public class KnowledgeDataPermissionEvaluator {
             Map<Long, FolderRow> folderById,
             Map<Long, List<AclEntry>> folderAclsById) {
         if (actor == null || folder == null) return AccessLevel.NONE;
-        if (actor.superAdmin()) return AccessLevel.MANAGER;
+        if (actor.superAdmin() || actor.tenantAdmin()) return AccessLevel.MANAGER;
         String username = safe(actor.username());
         boolean isKbOwner = kb != null && !username.isEmpty() && username.equals(kb.ownerActorId());
         if (isKbOwner) return AccessLevel.MANAGER;
@@ -194,7 +194,7 @@ public class KnowledgeDataPermissionEvaluator {
             Map<Long, List<AclEntry>> folderAclsById,
             List<AclEntry> docAcls) {
         if (actor == null || doc == null) return AccessLevel.NONE;
-        if (actor.superAdmin()) return AccessLevel.MANAGER;
+        if (actor.superAdmin() || actor.tenantAdmin()) return AccessLevel.MANAGER;
         String username = safe(actor.username());
         if (kb != null && !username.isEmpty() && username.equals(kb.ownerActorId())) {
             return AccessLevel.MANAGER;
@@ -245,7 +245,7 @@ public class KnowledgeDataPermissionEvaluator {
 
     public boolean canWriteCategory(YaoguangTianquanActor actor, Long orgId, Long deptId, String createUserId) {
         if (actor == null) return false;
-        if (actor.superAdmin()) return true;
+        if (actor.superAdmin() || actor.tenantAdmin()) return true;
         if (!actor.hasAction("yaoguang:category:write")) return false;
         return actor.actionScope("yaoguang:category:write", "yaoguang.page.categories")
                 .matchesRow(orgId, deptId, createUserId, actor.username());
@@ -253,7 +253,7 @@ public class KnowledgeDataPermissionEvaluator {
 
     public boolean canReadCategory(YaoguangTianquanActor actor, Long orgId, Long deptId, String createUserId) {
         if (actor == null) return false;
-        if (actor.superAdmin()) return true;
+        if (actor.superAdmin() || actor.tenantAdmin()) return true;
         // Categories with null org/dept are tenant-wide public taxonomy nodes
         if (orgId == null && deptId == null) return true;
         return actor.menuScope("yaoguang.page.categories")
