@@ -50,6 +50,7 @@ import top.egon.cola.component.yaoguang.admin.wiki.domain.vo.WikiPageVO;
 import top.egon.cola.component.yaoguang.admin.wiki.service.WikiService;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 /**
  * 中文说明：{@code WikiController} 是 Spec §9.2.23–§9.2.28 与 §9.2.31（API-023 至 API-028、API-031）的接口控制器，
@@ -144,6 +145,7 @@ public class WikiController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:read")
     @RequiresPermissions(codes = YaoguangPermissionCodes.READ)
+    @TianquanDataScope(menu = "yaoguang.page.wiki", fallbackMenus = {"yaoguang.page.knowledge"})
     @GetMapping("/knowledge-bases/{kbId}/wiki/pages")
     public KnowledgePageVO<WikiPageReadVO> listWikiPages(
             AdminActor actor,
@@ -189,6 +191,10 @@ public class WikiController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:write")
     @RequiresPermissions(codes = YaoguangPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "yaoguang.page.wiki",
+            action = "yaoguang:wiki:write",
+            mode = TianquanDataScope.Mode.WRITE)
     @PostMapping("/knowledge-bases/{kbId}/wiki/generation-jobs")
     public ResponseEntity<KnowledgeJobWrittenVO> createWikiGenerationJob(
             AdminActor actor,
@@ -226,6 +232,7 @@ public class WikiController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:read")
     @RequiresPermissions(codes = YaoguangPermissionCodes.READ)
+    @TianquanDataScope(menu = "yaoguang.page.wiki", fallbackMenus = {"yaoguang.page.knowledge"})
     @GetMapping("/knowledge-bases/{kbId}/wiki/pages/{pageId}")
     public WikiPageReadVO getWikiPage(
             AdminActor actor,
@@ -265,6 +272,10 @@ public class WikiController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:write")
     @RequiresPermissions(codes = YaoguangPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "yaoguang.page.wiki",
+            action = "yaoguang:wiki:write",
+            mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/knowledge-bases/{kbId}/wiki/pages/{pageId}/draft")
     public WikiPageWrittenVO replaceWikiDraft(
             AdminActor actor,
@@ -305,6 +316,11 @@ public class WikiController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:write")
     @RequiresPermissions(codes = YaoguangPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "yaoguang.page.wiki",
+            action = "yaoguang:wiki:publish",
+            fallbackActions = {"yaoguang:wiki:write"},
+            mode = TianquanDataScope.Mode.WRITE)
     @PostMapping("/knowledge-bases/{kbId}/wiki/pages/{pageId}/publications")
     public WikiPageWrittenVO publishWikiRevision(
             AdminActor actor,
@@ -340,6 +356,7 @@ public class WikiController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:read")
     @RequiresPermissions(codes = YaoguangPermissionCodes.READ)
+    @TianquanDataScope(menu = "yaoguang.page.wiki", fallbackMenus = {"yaoguang.page.knowledge"})
     @GetMapping("/knowledge-bases/{kbId}/wiki/graph")
     public WikiGraphVO getWikiGraph(
             AdminActor actor,
@@ -378,6 +395,11 @@ public class WikiController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:write")
     @RequiresPermissions(codes = YaoguangPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "yaoguang.page.wiki",
+            action = "yaoguang:wiki:publish",
+            fallbackActions = {"yaoguang:wiki:write"},
+            mode = TianquanDataScope.Mode.WRITE)
     @DeleteMapping("/knowledge-bases/{kbId}/wiki/pages/{pageId}/publications/current")
     public ResponseEntity<Void> unpublishWikiPage(
             AdminActor actor,

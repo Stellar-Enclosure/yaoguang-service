@@ -11,6 +11,9 @@ import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActo
 import top.egon.cola.component.yaoguang.admin.config.GatewayPersistenceProperties;
 import top.egon.cola.component.yaoguang.admin.shared.domain.AdminActor;
 import top.egon.cola.component.yaoguang.workspace.storage.WorkspaceKnowledgeProperties;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeContext;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeProvider;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanMeDataScopeVO;
 
 import java.util.Locale;
 import java.util.Set;
@@ -30,21 +33,31 @@ public class WorkspaceTenantResolver {
     private final GatewayPersistenceProperties persistenceProperties;
     private final WorkspaceKnowledgeProperties workspaceProperties;
     private final ObjectProvider<YaoguangTianquanActorResolver> actorResolverProvider;
+    private final ObjectProvider<TianquanDataScopeProvider> dataScopeProvider;
 
     public WorkspaceTenantResolver(
             GatewayPersistenceProperties persistenceProperties,
             WorkspaceKnowledgeProperties workspaceProperties) {
-        this(persistenceProperties, workspaceProperties, null);
+        this(persistenceProperties, workspaceProperties, null, null);
+    }
+
+    public WorkspaceTenantResolver(
+            GatewayPersistenceProperties persistenceProperties,
+            WorkspaceKnowledgeProperties workspaceProperties,
+            ObjectProvider<YaoguangTianquanActorResolver> actorResolverProvider) {
+        this(persistenceProperties, workspaceProperties, actorResolverProvider, null);
     }
 
     @Autowired
     public WorkspaceTenantResolver(
             GatewayPersistenceProperties persistenceProperties,
             @Qualifier(WorkspaceKnowledgeProperties.BEAN_NAME) WorkspaceKnowledgeProperties workspaceProperties,
-            ObjectProvider<YaoguangTianquanActorResolver> actorResolverProvider) {
+            ObjectProvider<YaoguangTianquanActorResolver> actorResolverProvider,
+            ObjectProvider<TianquanDataScopeProvider> dataScopeProvider) {
         this.persistenceProperties = persistenceProperties;
         this.workspaceProperties = workspaceProperties;
         this.actorResolverProvider = actorResolverProvider;
+        this.dataScopeProvider = dataScopeProvider;
     }
 
     public long controlTenantId() {
@@ -66,24 +79,40 @@ public class WorkspaceTenantResolver {
 
     public YaoguangTianquanActor resolveActor(AdminActor fallbackAdmin) {
         YaoguangTianquanActor actor = YaoguangTianquanActorHolder.currentActor();
+        if (actor == null) {
+            TianquanMeDataScopeVO starterActor = TianquanDataScopeContext.currentActor();
+            if (starterActor != null) {
+                actor = YaoguangTianquanActor.fromStarterVo(starterActor);
+            }
+        }
         if (actor != null) {
             if (!actor.superAdmin()
                     && (actor.roleCodes() == null || actor.roleCodes().isEmpty())
                     && (actor.actionCodes() == null || actor.actionCodes().isEmpty())
                     && actor.orgId() == null) {
                 String rawBearer = YaoguangTianquanActorHolder.currentToken();
-                YaoguangTianquanActorResolver resolver =
-                        actorResolverProvider == null ? null : actorResolverProvider.getIfAvailable();
-                if (rawBearer != null && !rawBearer.isBlank() && resolver != null) {
-                    YaoguangTianquanActor enriched = resolver.resolveByToken(rawBearer);
-                    if (enriched != null) {
-                        if (!enriched.hasApp("yaoguang")) {
-                            throw new CommonException(403, "YUHENG_ADMIN_CAPABILITY_REQUIRED",
-                                    "当前租户未开通瑶光知识库与 Wiki 应用权限");
-                        }
-                        YaoguangTianquanActorHolder.set(enriched, rawBearer);
-                        actor = enriched;
+                YaoguangTianquanActor enriched = null;
+                TianquanDataScopeProvider dsProvider =
+                        dataScopeProvider == null ? null : dataScopeProvider.getIfAvailable();
+                if (rawBearer != null && !rawBearer.isBlank() && dsProvider != null) {
+                    enriched = dsProvider.load(rawBearer, "yaoguang")
+                            .map(YaoguangTianquanActor::fromStarterVo)
+                            .orElse(null);
+                }
+                if (enriched == null) {
+                    YaoguangTianquanActorResolver resolver =
+                            actorResolverProvider == null ? null : actorResolverProvider.getIfAvailable();
+                    if (rawBearer != null && !rawBearer.isBlank() && resolver != null) {
+                        enriched = resolver.resolveByToken(rawBearer);
                     }
+                }
+                if (enriched != null) {
+                    if (!enriched.hasApp("yaoguang")) {
+                        throw new CommonException(403, "YUHENG_ADMIN_CAPABILITY_REQUIRED",
+                                "当前租户未开通瑶光知识库与 Wiki 应用权限");
+                    }
+                    YaoguangTianquanActorHolder.set(enriched, rawBearer);
+                    actor = enriched;
                 }
             }
             if (actor.tenantId() > 0L) {

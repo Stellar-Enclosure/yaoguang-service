@@ -148,8 +148,20 @@ public class KnowledgeDataPermissionEvaluator {
             FolderRow folder,
             Map<Long, FolderRow> folderById,
             Map<Long, List<AclEntry>> folderAclsById) {
+        return evaluateFolder(actor, kb, kbLevel, folder, folderById, folderAclsById, "yaoguang.page.knowledge");
+    }
+
+    public AccessLevel evaluateFolder(
+            YaoguangTianquanActor actor,
+            KbRow kb,
+            AccessLevel kbLevel,
+            FolderRow folder,
+            Map<Long, FolderRow> folderById,
+            Map<Long, List<AclEntry>> folderAclsById,
+            String menuCode) {
         if (actor == null || folder == null) return AccessLevel.NONE;
         if (actor.superAdmin() || actor.tenantAdmin()) return AccessLevel.MANAGER;
+        String effectiveMenu = (menuCode == null || menuCode.isBlank()) ? "yaoguang.page.knowledge" : menuCode;
         String username = safe(actor.username());
         boolean isKbOwner = kb != null && !username.isEmpty() && username.equals(kb.ownerActorId());
         if (isKbOwner) return AccessLevel.MANAGER;
@@ -172,11 +184,11 @@ public class KnowledgeDataPermissionEvaluator {
                 if ("PUBLIC_TENANT".equals(mode)) {
                     current = AccessLevel.max(current, AccessLevel.READER);
                 }
-                if (actor.menuScope("yaoguang.page.knowledge").matchesRow(node.orgId(), node.deptId(), node.createUserId(), username)) {
+                if (actor.menuScope(effectiveMenu).matchesRow(node.orgId(), node.deptId(), node.createUserId(), username)) {
                     current = AccessLevel.max(current, AccessLevel.READER);
                 }
                 if (actor.hasAction("yaoguang:folder:write")
-                        && actor.actionScope("yaoguang:folder:write", "yaoguang.page.knowledge")
+                        && actor.actionScope("yaoguang:folder:write", effectiveMenu)
                                 .matchesRow(node.orgId(), node.deptId(), node.createUserId(), username)) {
                     current = AccessLevel.max(current, AccessLevel.EDITOR);
                 }
@@ -193,8 +205,21 @@ public class KnowledgeDataPermissionEvaluator {
             Map<Long, FolderRow> folderById,
             Map<Long, List<AclEntry>> folderAclsById,
             List<AclEntry> docAcls) {
+        return evaluateDocument(actor, kb, kbLevel, doc, folderById, folderAclsById, docAcls, "yaoguang.page.knowledge");
+    }
+
+    public AccessLevel evaluateDocument(
+            YaoguangTianquanActor actor,
+            KbRow kb,
+            AccessLevel kbLevel,
+            DocScopeRow doc,
+            Map<Long, FolderRow> folderById,
+            Map<Long, List<AclEntry>> folderAclsById,
+            List<AclEntry> docAcls,
+            String menuCode) {
         if (actor == null || doc == null) return AccessLevel.NONE;
         if (actor.superAdmin() || actor.tenantAdmin()) return AccessLevel.MANAGER;
+        String effectiveMenu = (menuCode == null || menuCode.isBlank()) ? "yaoguang.page.knowledge" : menuCode;
         String username = safe(actor.username());
         if (kb != null && !username.isEmpty() && username.equals(kb.ownerActorId())) {
             return AccessLevel.MANAGER;
@@ -202,7 +227,7 @@ public class KnowledgeDataPermissionEvaluator {
 
         boolean ancestorRestricted = doc.folderId() != null && hasRestrictedAncestor(doc.folderId(), folderById);
         AccessLevel inherited = doc.folderId() != null && folderById.containsKey(doc.folderId())
-                ? evaluateFolder(actor, kb, kbLevel, folderById.get(doc.folderId()), folderById, folderAclsById)
+                ? evaluateFolder(actor, kb, kbLevel, folderById.get(doc.folderId()), folderById, folderAclsById, effectiveMenu)
                 : kbLevel;
 
         String mode = safe(doc.accessMode()).toUpperCase();
@@ -221,11 +246,11 @@ public class KnowledgeDataPermissionEvaluator {
         }
         // Only apply RBAC3 org/dept DataScope if no ancestor folder broke inheritance with RESTRICTED
         if (!ancestorRestricted) {
-            if (actor.menuScope("yaoguang.page.knowledge").matchesRow(doc.orgId(), doc.deptId(), doc.createUserId(), username)) {
+            if (actor.menuScope(effectiveMenu).matchesRow(doc.orgId(), doc.deptId(), doc.createUserId(), username)) {
                 effective = AccessLevel.max(effective, AccessLevel.READER);
             }
             if ((actor.hasAction("yaoguang:doc:write_text") || actor.hasAction("yaoguang:doc:upload"))
-                    && actor.actionScope("yaoguang:doc:write_text", "yaoguang.page.knowledge")
+                    && actor.actionScope("yaoguang:doc:write_text", effectiveMenu)
                             .matchesRow(doc.orgId(), doc.deptId(), doc.createUserId(), username)) {
                 effective = AccessLevel.max(effective, AccessLevel.EDITOR);
             }

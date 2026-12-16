@@ -39,6 +39,10 @@ import top.egon.cola.component.yaoguang.workspace.storage.WorkspaceKnowledgeProp
 import top.egon.cola.component.yaoguang.workspace.worker.WorkspaceMultimodalIngestionService;
 import top.egon.cola.component.yaoguang.workspace.worker.WorkspaceMultimodalIngestionService.EnqueueReceipt;
 import top.egon.cola.component.yaoguang.workspace.worker.WorkspaceMultimodalIngestionService.EnqueueRequest;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeAccessDeniedException;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeContext;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeSqlHelper;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanMeDataScopeVO;
 
 import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
@@ -1558,6 +1562,14 @@ public class YaoguangWorkspaceService {
 
     public Map<String, Object> retrieve(AdminActor adminActor, Map<String, Object> body) {
         YaoguangTianquanActor actor = currentActor(adminActor);
+        assertRetrievalAuthorized(actor);
+        return retrieveInternal(actor, body, resolveEffectiveMenuCode(actor, "yaoguang.page.retrieval"));
+    }
+
+    private Map<String, Object> retrieveInternal(
+            YaoguangTianquanActor actor,
+            Map<String, Object> body,
+            String evalMenuCode) {
         String query = requireText(body, "query", "请输入检索内容");
         String searchMode = strOrDefault(body.get("searchMode"), "HYBRID").toUpperCase(Locale.ROOT);
         String modalityFilter = normalizeModalityFilter(str(body.get("modalityFilter")));
@@ -1578,13 +1590,14 @@ public class YaoguangWorkspaceService {
         for (Long kbId : requestedKbIds) {
             KbScopeContext ctx;
             try {
-                ctx = loadKbScopeContext(actor, kbId, false);
+                ctx = loadKbScopeContext(actor, kbId, false, evalMenuCode, "yaoguang:kb:manage");
             } catch (CommonException ex) {
                 if (requestedKbIds.size() == 1) throw ex;
                 continue;
             }
             KbRetrievalPlan plan = callInTenant(ctx.ownerTenantId, actor.username(),
-                    () -> compileKbRetrievalPlan(actor, ctx, kbId, folderId, includeSubfolders, categoryId, requestedKbIds.size() == 1));
+                    () -> compileKbRetrievalPlan(actor, ctx, kbId, folderId, includeSubfolders, categoryId,
+                            requestedKbIds.size() == 1, evalMenuCode));
             if (plan != null && !plan.readableDocIds().isEmpty()) {
                 plans.add(plan);
                 totalAuthorizedDocs += plan.readableDocIds().size();
@@ -1812,6 +1825,7 @@ public class YaoguangWorkspaceService {
             String modalityFilter,
             int topK) throws Exception {
         YaoguangTianquanActor actor = currentActor(adminActor);
+        assertRetrievalAuthorized(actor);
         if (imageFile == null || imageFile.isEmpty()) {
             throw badRequest("请上传用于检索的图片");
         }
@@ -1824,7 +1838,8 @@ public class YaoguangWorkspaceService {
         }
 
         // Pick vision/chat model from first accessible KB to transcribe the query image
-        KbScopeContext firstCtx = loadKbScopeContext(actor, kbIds.getFirst(), false);
+        String evalMenuCode = resolveEffectiveMenuCode(actor, "yaoguang.page.retrieval");
+        KbScopeContext firstCtx = loadKbScopeContext(actor, kbIds.getFirst(), false, evalMenuCode, "yaoguang:kb:manage");
         Map<String, Object> firstKbMeta = callInTenant(firstCtx.ownerTenantId, actor.username(), () ->
                 requireOne("SELECT chat_model, vision_model, egress_policy FROM yaoguang_knowledge_base WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL",
                         firstCtx.ownerTenantId, kbIds.getFirst(), "知识库不存在"));
@@ -1847,7 +1862,7 @@ public class YaoguangWorkspaceService {
         retrieveBody.put("modalityFilter", modalityFilter == null || modalityFilter.isBlank() ? "ALL" : modalityFilter);
         retrieveBody.put("topK", topK);
 
-        Map<String, Object> result = new LinkedHashMap<>(retrieve(adminActor, retrieveBody));
+        Map<String, Object> result = new LinkedHashMap<>(retrieveInternal(actor, retrieveBody, evalMenuCode));
         result.put("extractedQuery", extractedQuery);
         result.put("visionMs", visionMs);
         return result;
@@ -1861,6 +1876,8 @@ public class YaoguangWorkspaceService {
             AdminActor adminActor,
             MultipartFile questionImage,
             Map<String, Object> body) throws Exception {
+        YaoguangTianquanActor actor = currentActor(adminActor);
+        assertAssistantAuthorized(actor);
         VisionImagePart userImg = null;
         if (questionImage != null && !questionImage.isEmpty()) {
             String fn = str(questionImage.getOriginalFilename());
@@ -1880,6 +1897,8 @@ public class YaoguangWorkspaceService {
             Map<String, Object> body,
             VisionImagePart userQuestionImage) {
         YaoguangTianquanActor actor = currentActor(adminActor);
+        assertAssistantAuthorized(actor);
+        String evalMenuCode = resolveEffectiveMenuCode(actor, "yaoguang.page.assistant");
         String question = requireText(body, "question", "请输入问题");
         List<Long> kbIds = parseKbIds(body);
         if (kbIds.isEmpty()) {
@@ -1889,7 +1908,7 @@ public class YaoguangWorkspaceService {
         // If user attached a question image (e.g. error screenshot), augment retrieval query with image semantics
         String effectiveRetrievalQuery = question;
         if (userQuestionImage != null) {
-            KbScopeContext firstCtx = loadKbScopeContext(actor, kbIds.getFirst(), false);
+            KbScopeContext firstCtx = loadKbScopeContext(actor, kbIds.getFirst(), false, evalMenuCode, "yaoguang:kb:manage");
             Map<String, Object> kbMeta = callInTenant(firstCtx.ownerTenantId, actor.username(), () ->
                     requireOne("SELECT chat_model, vision_model, egress_policy FROM yaoguang_knowledge_base WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL",
                             firstCtx.ownerTenantId, kbIds.getFirst(), "知识库不存在"));
@@ -1904,7 +1923,7 @@ public class YaoguangWorkspaceService {
 
         Map<String, Object> retrieveReq = new LinkedHashMap<>(body);
         retrieveReq.put("query", effectiveRetrievalQuery);
-        Map<String, Object> retrieved = retrieve(adminActor, retrieveReq);
+        Map<String, Object> retrieved = retrieveInternal(actor, retrieveReq, evalMenuCode);
         List<Map<String, Object>> hits = (List<Map<String, Object>>) retrieved.get("hits");
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -2012,7 +2031,9 @@ public class YaoguangWorkspaceService {
 
     public Map<String, Object> createManualWikiPage(AdminActor adminActor, long kbId, Map<String, Object> body) {
         YaoguangTianquanActor actor = currentActor(adminActor);
-        KbScopeContext ctx = loadKbScopeContext(actor, kbId, true);
+        assertWikiWriteAuthorized(actor);
+        KbScopeContext ctx = loadKbScopeContext(actor, kbId, true,
+                resolveEffectiveMenuCode(actor, "yaoguang.page.wiki"), "yaoguang:wiki:write");
         if (!ctx.kbLevel.atLeast(AccessLevel.EDITOR)) {
             throw forbidden("当前账号无权在此知识库创建 Wiki 页面");
         }
@@ -2057,15 +2078,32 @@ public class YaoguangWorkspaceService {
 
     public Map<String, Object> listGlobalJobs(AdminActor adminActor, Long kbIdFilter, String statusFilter, int page, int size) {
         YaoguangTianquanActor actor = currentActor(adminActor);
+        assertJobsReadAuthorized(actor);
+        YaoguangTianquanActor.CompiledDataScope jobsScope = actor.menuScope("yaoguang.page.jobs");
         long actorTid = tenantResolver.actorTenantId(actor);
         // Only list jobs belonging to the current tenant's own shard (strictly hides control's or other tenants' background jobs)
+        Map<Long, String> kbNames = new LinkedHashMap<>();
         List<Map<String, Object>> ownKbs = callInTenant(actorTid, actor.username(),
                 () -> queryTenantKnowledgeBases(actor, actorTid, false, "", ""));
-        Map<Long, String> kbNames = new LinkedHashMap<>();
         for (Map<String, Object> kb : ownKbs) {
             long id = Long.parseLong(String.valueOf(kb.get("id")));
             if (kbIdFilter == null || kbIdFilter == id) {
                 kbNames.put(id, String.valueOf(kb.get("name")));
+            }
+        }
+        // Also include tenant KBs within yaoguang.page.jobs RBAC3 DataScope so job-monitoring roles without KB menu still see scoped jobs
+        List<Map<String, Object>> tenantKbRows = callInTenant(actorTid, actor.username(), () ->
+                jdbc().queryForList(
+                        "SELECT id, name, org_id, dept_id, create_user_id FROM yaoguang_knowledge_base "
+                                + "WHERE tenant_id = ? AND deleted_at IS NULL",
+                        actorTid));
+        for (Map<String, Object> r : tenantKbRows) {
+            long id = toLong(r.get("id"));
+            if ((kbIdFilter == null || kbIdFilter == id)
+                    && !kbNames.containsKey(id)
+                    && jobsScope.matchesRow(toLongNullable(r.get("org_id")), toLongNullable(r.get("dept_id")),
+                            str(r.get("create_user_id")), actor.username())) {
+                kbNames.put(id, str(r.get("name")));
             }
         }
         if (kbNames.isEmpty()) {
@@ -2073,27 +2111,38 @@ public class YaoguangWorkspaceService {
         }
         return callInTenant(actorTid, actor.username(), () -> {
             String inClause = kbNames.keySet().stream().map(String::valueOf).collect(Collectors.joining(","));
-            String statusClause = (statusFilter != null && !statusFilter.isBlank()) ? " AND status = ? " : "";
+            StringBuilder where = new StringBuilder("WHERE tenant_id = ? AND deleted_at IS NULL AND kb_id IN (")
+                    .append(inClause).append(")");
             List<Object> args = new ArrayList<>();
             args.add(actorTid);
-            if (!statusClause.isEmpty()) args.add(statusFilter.trim().toUpperCase(Locale.ROOT));
+            if (statusFilter != null && !statusFilter.isBlank()) {
+                where.append(" AND status = ? ");
+                args.add(statusFilter.trim().toUpperCase(Locale.ROOT));
+            }
+            appendCompiledScopePredicate(where, args, jobsScope, actor);
 
             Integer total = jdbc().queryForObject(
-                    "SELECT COUNT(*) FROM yaoguang_knowledge_job WHERE tenant_id = ? AND deleted_at IS NULL AND kb_id IN (" + inClause + ")" + statusClause,
+                    "SELECT COUNT(*) FROM yaoguang_knowledge_job " + where,
                     Integer.class, args.toArray());
             int safePage = Math.max(1, page);
             int safeSize = Math.max(1, Math.min(10_000, size));
-            args.add(safeSize);
-            args.add((safePage - 1) * safeSize);
+            List<Object> pageArgs = new ArrayList<>(args);
+            pageArgs.add(safeSize);
+            pageArgs.add((safePage - 1) * safeSize);
 
             List<Map<String, Object>> rows = jdbc().queryForList(
-                    "SELECT id, kb_id, type, resource_id, status, stage, attempt, error_code, retry_of_job_id, revision, create_time, update_time "
-                            + "FROM yaoguang_knowledge_job WHERE tenant_id = ? AND deleted_at IS NULL AND kb_id IN (" + inClause + ")" + statusClause
-                            + "ORDER BY create_time DESC, id DESC LIMIT ? OFFSET ?",
-                    args.toArray());
+                    "SELECT id, kb_id, type, resource_id, status, stage, attempt, error_code, retry_of_job_id, revision, "
+                            + "org_id, dept_id, create_user_id, create_time, update_time "
+                            + "FROM yaoguang_knowledge_job " + where
+                            + " ORDER BY create_time DESC, id DESC LIMIT ? OFFSET ?",
+                    pageArgs.toArray());
 
             List<Map<String, Object>> items = new ArrayList<>();
             for (Map<String, Object> r : rows) {
+                if (!jobsScope.matchesRow(toLongNullable(r.get("org_id")), toLongNullable(r.get("dept_id")),
+                        str(r.get("create_user_id")), actor.username())) {
+                    continue;
+                }
                 long kid = toLong(r.get("kb_id"));
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("id", String.valueOf(toLong(r.get("id"))));
@@ -2115,9 +2164,93 @@ public class YaoguangWorkspaceService {
         });
     }
 
+    private void assertJobsReadAuthorized(YaoguangTianquanActor actor) {
+        if (actor.superAdmin() || actor.tenantAdmin()) {
+            return;
+        }
+        if (!actor.hasPage("yaoguang.page.jobs")) {
+            throw new TianquanDataScopeAccessDeniedException(
+                    "DATA_SCOPE_MENU_FORBIDDEN", "当前账号缺少索引任务监控页面权限 (yaoguang.page.jobs)");
+        }
+    }
+
+    private void assertRetrievalAuthorized(YaoguangTianquanActor actor) {
+        if (actor.superAdmin() || actor.tenantAdmin()) {
+            return;
+        }
+        if (!actor.hasPage("yaoguang.page.retrieval")) {
+            throw new TianquanDataScopeAccessDeniedException(
+                    "DATA_SCOPE_MENU_FORBIDDEN", "当前账号缺少召回与权限调试页面权限 (yaoguang.page.retrieval)");
+        }
+        if (!actor.hasAction("yaoguang:rag:retrieve")) {
+            throw new TianquanDataScopeAccessDeniedException(
+                    "DATA_SCOPE_ACTION_FORBIDDEN", "当前账号缺少召回检索操作权限 (yaoguang:rag:retrieve)");
+        }
+    }
+
+    private void assertAssistantAuthorized(YaoguangTianquanActor actor) {
+        if (actor.superAdmin() || actor.tenantAdmin()) {
+            return;
+        }
+        if (!actor.hasPage("yaoguang.page.assistant")) {
+            throw new TianquanDataScopeAccessDeniedException(
+                    "DATA_SCOPE_MENU_FORBIDDEN", "当前账号缺少知识问答助手页面权限 (yaoguang.page.assistant)");
+        }
+        if (!actor.hasAction("yaoguang:rag:ask")) {
+            throw new TianquanDataScopeAccessDeniedException(
+                    "DATA_SCOPE_ACTION_FORBIDDEN", "当前账号缺少知识问答操作权限 (yaoguang:rag:ask)");
+        }
+    }
+
+    private void assertWikiWriteAuthorized(YaoguangTianquanActor actor) {
+        if (actor.superAdmin() || actor.tenantAdmin()) {
+            return;
+        }
+        if (!actor.hasPage("yaoguang.page.wiki")) {
+            throw new TianquanDataScopeAccessDeniedException(
+                    "DATA_SCOPE_MENU_FORBIDDEN", "当前账号缺少 Wiki 与知识图谱页面权限 (yaoguang.page.wiki)");
+        }
+        if (!actor.hasAction("yaoguang:wiki:write")) {
+            throw new TianquanDataScopeAccessDeniedException(
+                    "DATA_SCOPE_ACTION_FORBIDDEN", "当前账号缺少编写 Wiki 页面操作权限 (yaoguang:wiki:write)");
+        }
+    }
+
+    private static String resolveEffectiveMenuCode(YaoguangTianquanActor actor, String preferredMenuCode) {
+        if (actor != null && actor.menuScopes() != null && actor.menuScopes().containsKey(preferredMenuCode)) {
+            return preferredMenuCode;
+        }
+        return "yaoguang.page.knowledge";
+    }
+
+    static void appendCompiledScopePredicate(
+            StringBuilder where,
+            List<Object> params,
+            YaoguangTianquanActor.CompiledDataScope scope,
+            YaoguangTianquanActor actor) {
+        if (scope == null || scope.all()) {
+            return;
+        }
+        TianquanMeDataScopeVO starterActor = actor.toStarterVo();
+        try (TianquanDataScopeContext.ScopeToken ignored = TianquanDataScopeContext.openActor(starterActor)) {
+            TianquanDataScopeSqlHelper.appendScopePredicate(
+                    where, params, TianquanDataScopeSqlHelper.SqlColumns.standard(null),
+                    scope.toStarterScope(), starterActor);
+        }
+    }
+
     // ==================== Internal Helpers ====================
 
     private KbScopeContext loadKbScopeContext(YaoguangTianquanActor actor, long kbId, boolean requireWrite) {
+        return loadKbScopeContext(actor, kbId, requireWrite, "yaoguang.page.knowledge", "yaoguang:kb:manage");
+    }
+
+    private KbScopeContext loadKbScopeContext(
+            YaoguangTianquanActor actor,
+            long kbId,
+            boolean requireWrite,
+            String menuCode,
+            String writeActionCode) {
         long actorTid = tenantResolver.actorTenantId(actor);
         long controlTid = tenantResolver.controlTenantId();
 
@@ -2134,7 +2267,7 @@ public class YaoguangWorkspaceService {
                 tenantResolver.assertCanMutateKb(actor, actorTid, kbScope);
             }
             return callInTenant(actorTid, actor.username(),
-                    () -> buildSameTenantKbScopeContext(actor, actorTid, kbId, kbScope, kbMap));
+                    () -> buildSameTenantKbScopeContext(actor, actorTid, kbId, kbScope, kbMap, menuCode, writeActionCode));
         }
 
         // 2. If actor is non-control, check control shard strictly for PLATFORM_PUBLIC KB
@@ -2157,7 +2290,8 @@ public class YaoguangWorkspaceService {
     }
 
     private KbScopeContext buildSameTenantKbScopeContext(
-            YaoguangTianquanActor actor, long tid, long kbId, String kbScope, Map<String, Object> kbMap) {
+            YaoguangTianquanActor actor, long tid, long kbId, String kbScope, Map<String, Object> kbMap,
+            String menuCode, String writeActionCode) {
         KbRow kb = toKbRow(kbMap);
         Map<Long, List<AclEntry>> kbAcls = new HashMap<>();
         Map<Long, List<AclEntry>> folderAcls = new HashMap<>();
@@ -2180,7 +2314,7 @@ public class YaoguangWorkspaceService {
             kbLevel = tenantResolver.canMaintainPlatformPublic(actor) ? AccessLevel.MANAGER : AccessLevel.READER;
         } else {
             kbLevel = evaluator.evaluateKb(actor, kb, kbAcls.getOrDefault(kbId, List.of()),
-                    "yaoguang.page.knowledge", "yaoguang:kb:manage");
+                    menuCode, writeActionCode);
         }
 
         List<FolderRow> allFolders = loadAllFolders(tid, kbId);
@@ -2190,7 +2324,7 @@ public class YaoguangWorkspaceService {
         Map<Long, AccessLevel> folderLevelById = new HashMap<>();
         List<FolderRow> visibleFolders = new ArrayList<>();
         for (FolderRow f : allFolders) {
-            AccessLevel fl = evaluator.evaluateFolder(actor, kb, kbLevel, f, folderById, folderAcls);
+            AccessLevel fl = evaluator.evaluateFolder(actor, kb, kbLevel, f, folderById, folderAcls, menuCode);
             if (WorkspaceTenantResolver.SCOPE_PLATFORM_PUBLIC.equals(kbScope)
                     && !tenantResolver.canMaintainPlatformPublic(actor)
                     && fl.atLeast(AccessLevel.READER)) {
@@ -2243,6 +2377,14 @@ public class YaoguangWorkspaceService {
     }
 
     private AccessLevel evaluateDocAccess(YaoguangTianquanActor actor, KbScopeContext ctx, DocScopeRow doc) {
+        return evaluateDocAccess(actor, ctx, doc, "yaoguang.page.knowledge");
+    }
+
+    private AccessLevel evaluateDocAccess(
+            YaoguangTianquanActor actor,
+            KbScopeContext ctx,
+            DocScopeRow doc,
+            String menuCode) {
         if (ctx.crossTenantPublicRead) {
             if ("RESTRICTED".equalsIgnoreCase(doc.accessMode())) {
                 return AccessLevel.NONE;
@@ -2254,7 +2396,7 @@ public class YaoguangWorkspaceService {
             return AccessLevel.READER;
         }
         AccessLevel lvl = evaluator.evaluateDocument(actor, ctx.kb, ctx.kbLevel, doc, ctx.folderById, ctx.folderAclsById,
-                ctx.docAclsById.getOrDefault(doc.id(), List.of()));
+                ctx.docAclsById.getOrDefault(doc.id(), List.of()), menuCode);
         if (WorkspaceTenantResolver.SCOPE_PLATFORM_PUBLIC.equals(ctx.kbScope)
                 && !tenantResolver.canMaintainPlatformPublic(actor)
                 && lvl.atLeast(AccessLevel.READER)) {
@@ -2270,7 +2412,8 @@ public class YaoguangWorkspaceService {
             Long folderId,
             boolean includeSubfolders,
             Long categoryId,
-            boolean applyFolderFilter) {
+            boolean applyFolderFilter,
+            String evalMenuCode) {
         long tid = ctx.ownerTenantId;
         Set<Long> folderFilter = null;
         if (folderId != null && applyFolderFilter) {
@@ -2307,7 +2450,7 @@ public class YaoguangWorkspaceService {
             DocScopeRow ds = new DocScopeRow(docId, kbId, dfId, dcId,
                     strOrDefault(dr.get("access_mode"), "INHERIT"),
                     toLongNullable(dr.get("org_id")), toLongNullable(dr.get("dept_id")), str(dr.get("create_user_id")));
-            AccessLevel lvl = evaluateDocAccess(actor, ctx, ds);
+            AccessLevel lvl = evaluateDocAccess(actor, ctx, ds, evalMenuCode);
             if (lvl.atLeast(AccessLevel.READER)) {
                 readableDocIds.add(docId);
                 String title = str(dr.get("title"));

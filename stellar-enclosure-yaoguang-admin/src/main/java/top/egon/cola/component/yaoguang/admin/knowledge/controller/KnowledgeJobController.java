@@ -40,6 +40,7 @@ import top.egon.cola.component.yaoguang.admin.knowledge.service.KnowledgeJobServ
 import top.egon.cola.component.yaoguang.admin.shared.domain.AdminActor;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 /**
  * 中文说明：{@code KnowledgeJobController} 是原业务 Spec §9.2.19–§9.2.21（API-019–021）的接口控制器，
@@ -133,6 +134,7 @@ public class KnowledgeJobController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:read")
     @RequiresPermissions(codes = YaoguangPermissionCodes.READ)
+    @TianquanDataScope(menu = "yaoguang.page.jobs", fallbackMenus = {"yaoguang.page.knowledge"})
     @GetMapping("/knowledge-jobs/{jobId}")
     public KnowledgeJobVO getKnowledgeJob(
             @NotBlank
@@ -173,6 +175,7 @@ public class KnowledgeJobController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:read")
     @RequiresPermissions(codes = YaoguangPermissionCodes.READ)
+    @TianquanDataScope(menu = "yaoguang.page.jobs", fallbackMenus = {"yaoguang.page.knowledge"})
     @GetMapping("/knowledge-bases/{kbId}/jobs")
     public KnowledgePageVO<KnowledgeJobVO> listKnowledgeJobs(
             @NotBlank
@@ -225,6 +228,12 @@ public class KnowledgeJobController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:write")
     @RequiresPermissions(codes = YaoguangPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "yaoguang.page.jobs",
+            fallbackMenus = {"yaoguang.page.knowledge"},
+            action = "yaoguang:job:retry",
+            fallbackActions = {"yaoguang:kb:index"},
+            mode = TianquanDataScope.Mode.WRITE)
     @PostMapping("/knowledge-jobs/{jobId}/retries")
     @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:write') and (hasAnyAuthority('CAP_yuheng:knowledge:write'))")
     public ResponseEntity<KnowledgeJobWrittenVO> retryKnowledgeJob(

@@ -242,6 +242,13 @@ egon:
           enabled: true
         tenant-id:
           ignored-tables: [ddl_history]
+        data-scope:
+          enabled: true
+          require-context: false
+          ignored-tables:
+            - yaoguang_idempotency_record
+            - yaoguang_portal_avatar
+            - yaoguang_knowledge_acl
         sharding:
           enabled: true
           mode: SHARDING
@@ -368,6 +375,12 @@ egon:
             secret-key: ${YUHENG_REPORT_SECRET_KEY:}
             ca-cert-file: ${YUHENG_REPORT_CA_CERT_FILE:}
             fail-fast: ${YUHENG_OPENAPI_REPORT_FAIL_FAST:false}
+
+tianquan:
+  auth:
+    data-scope:
+      app-code: yaoguang
+      base-url: ${yaoguang.tianquan.base-url:${TIANQUAN_SERVICE_BASE_URL:http://tianquan-service.ziwei-test.svc.cluster.local:18120}}
 
 management.endpoint.health.group.readiness.include: ["readinessState", "gatewayAdminAuditReadiness"]
 

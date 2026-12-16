@@ -52,6 +52,7 @@ import top.egon.cola.component.yaoguang.admin.shared.domain.AdminActor;
 import top.egon.cola.component.yaoguang.admin.shared.domain.validation.UpdateGroup;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 /**
  * 中文说明：{@code KnowledgeController} 是原业务 Spec §9.2.8–§9.2.13 与 §9.2.22（API-008–013、API-022）的接口控制器，
@@ -142,6 +143,7 @@ public class KnowledgeController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:read")
     @RequiresPermissions(codes = YaoguangPermissionCodes.READ)
+    @TianquanDataScope(menu = "yaoguang.page.knowledge")
     @GetMapping("/knowledge-bases")
     public KnowledgePageVO<KnowledgeBaseVO> listKnowledgeBases(
             AdminActor actor,
@@ -186,6 +188,11 @@ public class KnowledgeController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:write")
     @RequiresPermissions(codes = YaoguangPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "yaoguang.page.knowledge",
+            action = "yaoguang:kb:create",
+            fallbackActions = {"yaoguang:kb:write"},
+            mode = TianquanDataScope.Mode.WRITE)
     @PostMapping("/knowledge-bases")
     @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:write') and (hasAnyAuthority('CAP_yuheng:knowledge:write'))")
     public ResponseEntity<KnowledgeBaseCreatedVO> createKnowledgeBase(
@@ -228,6 +235,7 @@ public class KnowledgeController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:read")
     @RequiresPermissions(codes = YaoguangPermissionCodes.READ)
+    @TianquanDataScope(menu = "yaoguang.page.knowledge")
     @GetMapping("/knowledge-bases/{kbId}")
     public KnowledgeBaseVO getKnowledgeBase(
             @NotBlank
@@ -269,6 +277,11 @@ public class KnowledgeController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:admin")
     @RequiresPermissions(codes = YaoguangPermissionCodes.ADMIN)
+    @TianquanDataScope(
+            menu = "yaoguang.page.knowledge",
+            action = "yaoguang:kb:manage",
+            fallbackActions = {"yaoguang:kb:write"},
+            mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/knowledge-bases/{kbId}")
     @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:admin') and (hasAnyAuthority('CAP_yuheng:knowledge:admin'))")
     public KnowledgeBaseManagedVO replaceKnowledgeBase(
@@ -306,6 +319,7 @@ public class KnowledgeController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:read")
     @RequiresPermissions(codes = YaoguangPermissionCodes.READ)
+    @TianquanDataScope(menu = "yaoguang.page.knowledge")
     @GetMapping("/knowledge-bases/{kbId}/members")
     public KnowledgeMembersReadVO listKnowledgeMembers(
             @NotBlank
@@ -342,6 +356,11 @@ public class KnowledgeController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:admin")
     @RequiresPermissions(codes = YaoguangPermissionCodes.ADMIN)
+    @TianquanDataScope(
+            menu = "yaoguang.page.knowledge",
+            action = "yaoguang:acl:manage",
+            fallbackActions = {"yaoguang:kb:manage", "yaoguang:kb:write"},
+            mode = TianquanDataScope.Mode.WRITE)
     @PutMapping("/knowledge-bases/{kbId}/members")
     @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:admin') and (hasAnyAuthority('CAP_yuheng:knowledge:admin'))")
     public KnowledgeMembersManagedVO replaceKnowledgeMembers(
@@ -384,6 +403,10 @@ public class KnowledgeController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:read")
     @RequiresPermissions(codes = YaoguangPermissionCodes.READ)
+    @TianquanDataScope(
+            menu = "yaoguang.page.assistant",
+            fallbackMenus = {"yaoguang.page.knowledge"},
+            action = "yaoguang:rag:ask")
     @PostMapping("/knowledge-bases/{kbId}/answers")
     public KnowledgeAnswerVO createKnowledgeAnswer(
             @NotBlank

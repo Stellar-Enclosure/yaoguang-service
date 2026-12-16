@@ -27,6 +27,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanActorResolver;
 import top.egon.cola.component.yaoguang.admin.auth.tianquan.YaoguangTianquanSessionBridgeFilter;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerifier;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeProvider;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanHttpDataScopeClient;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanMeDataScopeVO;
 import top.egon.cola.platform.tianquan.jianshen.starter.permission.PermissionPolicyRegistry;
 import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpBearerAuthenticationFilter;
 import top.egon.cola.platform.tianquan.shoubing.starter.security.IdpEndpointAuthenticationPolicy;
@@ -37,6 +40,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 中文说明：{@code GatewayAdminSecurityConfiguration} 是配置类，位于当前 Gateway 模块的相关包中，负责网关管理端安全配置相关的职责与边界。
@@ -152,7 +156,8 @@ public class GatewayAdminSecurityConfiguration {
             ObjectProvider<YaoguangTianquanActorResolver> tianquanActorResolvers,
             ObjectProvider<PermissionPolicyRegistry> policyRegistries,
             ObjectProvider<GatewayPersistenceProperties> persistencePropertiesProvider,
-            ObjectProvider<TianquanJwtVerifier> tianquanJwtVerifiers)
+            ObjectProvider<TianquanJwtVerifier> tianquanJwtVerifiers,
+            ObjectProvider<TianquanDataScopeProvider> tianquanDataScopeProviders)
             throws Exception {
         IdpBearerAuthenticationFilter idpFilter = idpFilters.getIfAvailable();
         Rbac3BearerAuthenticationFilter rbac3Filter = rbac3Filters.getIfAvailable();
@@ -183,13 +188,15 @@ public class GatewayAdminSecurityConfiguration {
             http.addFilterBefore(idpFilter, AnonymousAuthenticationFilter.class);
             var tianquanActorResolver = tianquanActorResolvers.getIfAvailable();
             var tianquanJwtVerifier = tianquanJwtVerifiers.getIfAvailable();
+            var tianquanDataScopeProvider = tianquanDataScopeProviders.getIfAvailable();
             if (tianquanActorResolver != null || tianquanJwtVerifier != null) {
                 http.addFilterBefore(
                         new YaoguangTianquanSessionBridgeFilter(
                                 tianquanActorResolver,
                                 policyRegistries.getIfAvailable(),
                                 persistencePropertiesProvider.getIfAvailable(),
-                                tianquanJwtVerifier),
+                                tianquanJwtVerifier,
+                                tianquanDataScopeProvider),
                         IdpBearerAuthenticationFilter.class);
             }
             var observation = observations.getIfAvailable();
@@ -205,6 +212,71 @@ public class GatewayAdminSecurityConfiguration {
                     "Tianquan-Shoubing, Gateway service, and Tianquan-Jianshen authentication filters must be configured together");
         }
         return http.build();
+    }
+
+    @Bean("yaoguangTianquanDataScopeProviderPostProcessor")
+    @org.springframework.context.annotation.Role(org.springframework.beans.factory.config.BeanDefinition.ROLE_INFRASTRUCTURE)
+    static TianquanDataScopeProviderPostProcessor yaoguangTianquanDataScopeProviderPostProcessor(
+            ObjectProvider<TianquanJwtVerifier> tianquanJwtVerifiers) {
+        return new TianquanDataScopeProviderPostProcessor(tianquanJwtVerifiers);
+    }
+
+    static final class TianquanDataScopeProviderPostProcessor
+            implements org.springframework.beans.factory.config.BeanPostProcessor,
+            org.springframework.core.PriorityOrdered {
+        private final ObjectProvider<TianquanJwtVerifier> jwtVerifierProvider;
+
+        TianquanDataScopeProviderPostProcessor(ObjectProvider<TianquanJwtVerifier> jwtVerifierProvider) {
+            this.jwtVerifierProvider = jwtVerifierProvider;
+        }
+
+        @Override
+        public int getOrder() {
+            return org.springframework.core.Ordered.HIGHEST_PRECEDENCE;
+        }
+
+        @Override
+        public Object postProcessAfterInitialization(Object bean, String beanName) {
+            if (bean instanceof TianquanHttpDataScopeClient delegate) {
+                return new LegacyJwtSkippingDataScopeProvider(delegate, jwtVerifierProvider);
+            }
+            return bean;
+        }
+    }
+
+    private static final class LegacyJwtSkippingDataScopeProvider implements TianquanDataScopeProvider {
+        private final TianquanDataScopeProvider delegate;
+        private final ObjectProvider<TianquanJwtVerifier> jwtVerifierProvider;
+
+        LegacyJwtSkippingDataScopeProvider(
+                TianquanDataScopeProvider delegate,
+                ObjectProvider<TianquanJwtVerifier> jwtVerifierProvider) {
+            this.delegate = delegate;
+            this.jwtVerifierProvider = jwtVerifierProvider;
+        }
+
+        @Override
+        public Optional<TianquanMeDataScopeVO> load(String rawBearerToken, String appCode) {
+            if (rawBearerToken == null || rawBearerToken.isBlank()) {
+                return Optional.empty();
+            }
+            String token = rawBearerToken.trim();
+            if (token.regionMatches(true, 0, "Bearer ", 0, 7)) {
+                token = token.substring(7).trim();
+            }
+            if (token.indexOf('.') >= 0) {
+                TianquanJwtVerifier verifier = jwtVerifierProvider.getIfAvailable();
+                if (verifier != null && !verifier.isTianquanJwt(token)) {
+                    return Optional.empty();
+                }
+            }
+            return delegate.load(rawBearerToken, appCode);
+        }
+
+        @Override
+        public void invalidateCache() {
+            delegate.invalidateCache();
+        }
     }
 
     @Bean("yaoguangTianquanSessionRbac3ClientPostProcessor")

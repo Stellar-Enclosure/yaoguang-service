@@ -21,6 +21,9 @@ import top.egon.cola.platform.tianquan.auth.starter.TianquanClientCredentialsCli
 import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerificationException;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerifier;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanVerifiedJwtVO;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeContext;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeProvider;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanMeDataScopeVO;
 import top.egon.cola.platform.tianquan.jianshen.contract.authorization.ActiveRoleDescriptor;
 import top.egon.cola.platform.tianquan.jianshen.contract.authorization.RuntimePolicyBinding;
 import top.egon.cola.platform.tianquan.jianshen.contract.authorization.SystemAuthorizationSnapshot;
@@ -44,6 +47,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -79,17 +83,20 @@ public class YaoguangTianquanSessionBridgeFilter extends OncePerRequestFilter {
             "CAP_" + YaoguangPermissionCodes.ADMIN
     );
 
+    private static final String APP_CODE = "yaoguang";
+
     private final YaoguangTianquanActorResolver actorResolver;
     private final RegistryMetadata registryMetadata;
     private final GatewayPersistenceProperties persistenceProperties;
     private final TianquanJwtVerifier jwtVerifier;
+    private final TianquanDataScopeProvider dataScopeProvider;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public YaoguangTianquanSessionBridgeFilter(
             YaoguangTianquanActorResolver actorResolver,
             PermissionPolicyRegistry policyRegistry,
             GatewayPersistenceProperties persistenceProperties) {
-        this(actorResolver, policyRegistry, persistenceProperties, null);
+        this(actorResolver, policyRegistry, persistenceProperties, null, null);
     }
 
     public YaoguangTianquanSessionBridgeFilter(
@@ -97,10 +104,20 @@ public class YaoguangTianquanSessionBridgeFilter extends OncePerRequestFilter {
             PermissionPolicyRegistry policyRegistry,
             GatewayPersistenceProperties persistenceProperties,
             TianquanJwtVerifier jwtVerifier) {
+        this(actorResolver, policyRegistry, persistenceProperties, jwtVerifier, null);
+    }
+
+    public YaoguangTianquanSessionBridgeFilter(
+            YaoguangTianquanActorResolver actorResolver,
+            PermissionPolicyRegistry policyRegistry,
+            GatewayPersistenceProperties persistenceProperties,
+            TianquanJwtVerifier jwtVerifier,
+            TianquanDataScopeProvider dataScopeProvider) {
         this.actorResolver = actorResolver;
         this.registryMetadata = RegistryMetadata.extract(policyRegistry);
         this.persistenceProperties = persistenceProperties;
         this.jwtVerifier = jwtVerifier;
+        this.dataScopeProvider = dataScopeProvider;
     }
 
     @Override
@@ -133,18 +150,34 @@ public class YaoguangTianquanSessionBridgeFilter extends OncePerRequestFilter {
             FilterChain filterChain) throws ServletException, IOException {
         String rawBearer = request.getHeader(HttpHeaders.AUTHORIZATION).substring(7).trim();
         YaoguangTianquanActor actor;
+        boolean serviceAccount = false;
+        String serviceClientId = null;
         try {
             if (jwtVerifier != null && jwtVerifier.isTianquanJwt(rawBearer)) {
-                actor = verifyTianquanJwtLocally(rawBearer, request);
+                VerifiedSession session = verifyTianquanJwtLocally(rawBearer, request);
+                actor = session.actor();
+                serviceAccount = session.serviceAccount();
+                serviceClientId = session.serviceClientId();
             } else {
                 actor = actorResolver.requireActor(request);
+                if (!actor.hasApp(APP_CODE)) {
+                    writeError(response, 403, "当前租户未开通瑶光知识库与 Wiki 应用权限");
+                    return;
+                }
+                if (dataScopeProvider != null && !actor.superAdmin()
+                        && actor.menuScopes().isEmpty() && actor.pageCodes().isEmpty() && actor.orgId() == null) {
+                    TianquanMeDataScopeVO enrichedVo = loadUserDataScope(rawBearer);
+                    if (enrichedVo != null) {
+                        actor = YaoguangTianquanActor.fromStarterVo(enrichedVo);
+                    }
+                }
             }
         } catch (YaoguangTianquanSessionException ex) {
             writeError(response, ex.getStatus().value(), ex.getMessage());
             return;
         }
 
-        if (!actor.hasApp("yaoguang")) {
+        if (!actor.hasApp(APP_CODE)) {
             writeError(response, 403, "当前租户未开通瑶光知识库与 Wiki 应用权限");
             return;
         }
@@ -243,7 +276,10 @@ public class YaoguangTianquanSessionBridgeFilter extends OncePerRequestFilter {
         VerifiedUserTokenCarrier.set(sanitized, rawBearer);
         YaoguangTianquanActorHolder.set(actor, rawBearer);
         ACTIVE_BRIDGED_SNAPSHOTS.put(tokenId, snapshot);
-        try {
+        TianquanMeDataScopeVO starterDataScope = serviceAccount
+                ? TianquanMeDataScopeVO.serviceAll(resolvedTenantLong, actor.tenantCode(), serviceClientId)
+                : actor.toStarterVo(false);
+        try (TianquanDataScopeContext.ScopeToken ignored = TianquanDataScopeContext.openActor(starterDataScope)) {
             filterChain.doFilter(sanitized, response);
         } finally {
             ACTIVE_BRIDGED_SNAPSHOTS.remove(tokenId);
@@ -252,7 +288,7 @@ public class YaoguangTianquanSessionBridgeFilter extends OncePerRequestFilter {
         }
     }
 
-    private YaoguangTianquanActor verifyTianquanJwtLocally(String rawToken, HttpServletRequest request) {
+    private VerifiedSession verifyTianquanJwtLocally(String rawToken, HttpServletRequest request) {
         final TianquanVerifiedJwtVO verified;
         try {
             verified = jwtVerifier.verifyAccessToken(rawToken);
@@ -265,17 +301,29 @@ public class YaoguangTianquanSessionBridgeFilter extends OncePerRequestFilter {
                     && !headerTenantId.trim().equals(String.valueOf(verified.tenantId()))) {
                 throw YaoguangTianquanSessionException.forbidden("请求头租户与当前登录令牌租户不匹配");
             }
-            return new YaoguangTianquanActor(
+            if (dataScopeProvider != null) {
+                TianquanMeDataScopeVO loaded = loadUserDataScope(rawToken);
+                if (loaded != null) {
+                    return new VerifiedSession(YaoguangTianquanActor.fromStarterVo(loaded), false, null);
+                }
+            } else if (!verified.superAdmin() && actorResolver != null) {
+                YaoguangTianquanActor enriched = actorResolver.resolveByToken(rawToken);
+                if (enriched != null) {
+                    return new VerifiedSession(enriched, false, null);
+                }
+            }
+            YaoguangTianquanActor fallbackActor = new YaoguangTianquanActor(
                     verified.tenantId(),
                     verified.tenantCode() == null ? "" : verified.tenantCode(),
                     verified.superAdmin(),
                     verified.userId(),
                     verified.username() == null ? "" : verified.username(),
-                    Set.of("yaoguang")
+                    Set.of(APP_CODE)
             );
+            return new VerifiedSession(fallbackActor, false, null);
         }
         if (verified.kind() == TianquanVerifiedJwtVO.TokenKind.SERVICE_ACCESS) {
-            if (!verified.audience().contains("yaoguang") && !verified.audience().contains("stellar-internal")) {
+            if (!verified.audience().contains(APP_CODE) && !verified.audience().contains("stellar-internal")) {
                 throw YaoguangTianquanSessionException.forbidden("服务客户端令牌未获授访问瑶光知识库资源 (audience=yaoguang)");
             }
             long tenantId = resolveHeaderLong(request.getHeader(TianquanClientCredentialsClient.HEADER_TENANT_ID),
@@ -284,16 +332,38 @@ public class YaoguangTianquanSessionBridgeFilter extends OncePerRequestFilter {
                             : 1L);
             String tenantCode = request.getHeader(TianquanClientCredentialsClient.HEADER_TENANT_CODE);
             Long actingUserId = resolveOptionalLong(request.getHeader(TianquanClientCredentialsClient.HEADER_ACTING_USER_ID));
-            return new YaoguangTianquanActor(
+            YaoguangTianquanActor svcActor = new YaoguangTianquanActor(
                     tenantId,
                     tenantCode == null ? "" : tenantCode.trim(),
                     true,
                     actingUserId,
                     "client:" + verified.clientId(),
-                    Set.of("yaoguang")
+                    Set.of(APP_CODE)
             );
+            return new VerifiedSession(svcActor, true, verified.clientId());
         }
         throw YaoguangTianquanSessionException.unauthorized("不支持的天权令牌类型");
+    }
+
+    private TianquanMeDataScopeVO loadUserDataScope(String rawToken) {
+        if (dataScopeProvider == null) {
+            return null;
+        }
+        try {
+            Optional<TianquanMeDataScopeVO> loaded = dataScopeProvider.load(rawToken, APP_CODE);
+            if (loaded == null || loaded.isEmpty()) {
+                throw YaoguangTianquanSessionException.forbidden("当前账号缺少瑶光知识库数据权限上下文");
+            }
+            return loaded.get();
+        } catch (YaoguangTianquanSessionException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            log.warn("Failed to load Tianquan DataScope for Yaoguang: {}", ex.getMessage());
+            throw YaoguangTianquanSessionException.unauthorized("天权数据权限校验服务暂不可用");
+        }
+    }
+
+    private record VerifiedSession(YaoguangTianquanActor actor, boolean serviceAccount, String serviceClientId) {
     }
 
     private static long resolveHeaderLong(String headerVal, long fallback) {

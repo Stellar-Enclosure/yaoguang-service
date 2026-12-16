@@ -61,6 +61,7 @@ import top.egon.cola.component.yaoguang.admin.shared.domain.AdminActor;
 import top.egon.cola.component.common.core.exception.CommonException;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonApiCatalog;
 import top.egon.cola.component.yuheng.openapi.annotation.EgonGatewayPolicy;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 
 /**
  * 中文说明：{@code KnowledgeDocumentController} 是原业务 Spec §9.2.14–§9.2.18（API-014–018）的接口控制器，
@@ -161,6 +162,7 @@ public class KnowledgeDocumentController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:read")
     @RequiresPermissions(codes = YaoguangPermissionCodes.READ)
+    @TianquanDataScope(menu = "yaoguang.page.knowledge")
     @GetMapping("/knowledge-bases/{kbId}/documents")
     public KnowledgePageVO<KnowledgeDocumentVO> listKnowledgeDocuments(
             @NotBlank
@@ -212,6 +214,11 @@ public class KnowledgeDocumentController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:write")
     @RequiresPermissions(codes = YaoguangPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "yaoguang.page.knowledge",
+            action = "yaoguang:doc:upload",
+            fallbackActions = {"yaoguang:kb:write"},
+            mode = TianquanDataScope.Mode.WRITE)
     @PostMapping(value = "/knowledge-bases/{kbId}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:write') and (hasAnyAuthority('CAP_yuheng:knowledge:write'))")
     public ResponseEntity<KnowledgeUploadReceiptVO> uploadKnowledgeDocument(
@@ -303,6 +310,7 @@ public class KnowledgeDocumentController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:read")
     @RequiresPermissions(codes = YaoguangPermissionCodes.READ)
+    @TianquanDataScope(menu = "yaoguang.page.knowledge")
     @GetMapping("/knowledge-bases/{kbId}/documents/{documentId}/revisions/{revisionId}")
     public KnowledgeDocumentRevisionVO getKnowledgeDocumentRevision(
             @NotBlank
@@ -354,6 +362,11 @@ public class KnowledgeDocumentController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:write")
     @RequiresPermissions(codes = YaoguangPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "yaoguang.page.knowledge",
+            action = "yaoguang:doc:delete",
+            fallbackActions = {"yaoguang:kb:write"},
+            mode = TianquanDataScope.Mode.WRITE)
     @DeleteMapping("/knowledge-bases/{kbId}/documents/{documentId}")
     @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:write') and (hasAnyAuthority('CAP_yuheng:knowledge:write'))")
     public ResponseEntity<Void> deleteKnowledgeDocument(
@@ -417,6 +430,11 @@ public class KnowledgeDocumentController {
             allowedPrincipals = {PermissionManifest.PrincipalType.USER, PermissionManifest.PrincipalType.SERVICE},
             oauthScopes = "yuheng:knowledge:write")
     @RequiresPermissions(codes = YaoguangPermissionCodes.WRITE)
+    @TianquanDataScope(
+            menu = "yaoguang.page.knowledge",
+            action = "yaoguang:kb:index",
+            fallbackActions = {"yaoguang:kb:write"},
+            mode = TianquanDataScope.Mode.WRITE)
     @PostMapping("/knowledge-bases/{kbId}/documents/{documentId}/reindex-jobs")
     @PreAuthorize("hasAuthority('SCOPE_yuheng:knowledge:write') and (hasAnyAuthority('CAP_yuheng:knowledge:write'))")
     public ResponseEntity<KnowledgeJobWrittenVO> createKnowledgeReindexJob(

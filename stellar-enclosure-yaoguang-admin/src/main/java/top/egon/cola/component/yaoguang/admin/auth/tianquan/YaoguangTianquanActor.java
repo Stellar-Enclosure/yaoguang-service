@@ -1,5 +1,9 @@
 package top.egon.cola.component.yaoguang.admin.auth.tianquan;
 
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanCompiledScopeVO;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanMeDataScopeVO;
+
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -80,6 +84,95 @@ public record YaoguangTianquanActor(
         return menuScope(fallbackMenuCode);
     }
 
+    public TianquanMeDataScopeVO toStarterVo() {
+        return toStarterVo(false);
+    }
+
+    public TianquanMeDataScopeVO toStarterVo(boolean serviceAccount) {
+        if (serviceAccount) {
+            return TianquanMeDataScopeVO.serviceAll(tenantId, tenantCode, username);
+        }
+        Map<String, TianquanCompiledScopeVO> starterMenuScopes = new LinkedHashMap<>();
+        if (menuScopes != null) {
+            menuScopes.forEach((k, v) -> {
+                if (k != null && !k.isBlank() && v != null) {
+                    starterMenuScopes.put(k, v.toStarterScope());
+                }
+            });
+        }
+        Map<String, TianquanCompiledScopeVO> starterActionScopes = new LinkedHashMap<>();
+        if (actionScopes != null) {
+            actionScopes.forEach((k, v) -> {
+                if (k != null && !k.isBlank() && v != null) {
+                    starterActionScopes.put(k, v.toStarterScope());
+                }
+            });
+        }
+        return new TianquanMeDataScopeVO(
+                tenantId,
+                tenantCode,
+                superAdmin,
+                false,
+                userId,
+                staffId,
+                username,
+                realName,
+                orgId,
+                deptId,
+                extraDeptIds,
+                ancestorOrgIds,
+                ancestorDeptIds,
+                roleCodes,
+                subscribedApps,
+                pageCodes,
+                actionCodes,
+                starterMenuScopes,
+                starterActionScopes
+        );
+    }
+
+    public static YaoguangTianquanActor fromStarterVo(TianquanMeDataScopeVO vo) {
+        if (vo == null) {
+            return null;
+        }
+        Map<String, CompiledDataScope> menus = new LinkedHashMap<>();
+        if (vo.menuScopes() != null) {
+            vo.menuScopes().forEach((k, v) -> {
+                if (k != null && !k.isBlank() && v != null) {
+                    menus.put(k, CompiledDataScope.fromStarterScope(v));
+                }
+            });
+        }
+        Map<String, CompiledDataScope> actions = new LinkedHashMap<>();
+        if (vo.actionScopes() != null) {
+            vo.actionScopes().forEach((k, v) -> {
+                if (k != null && !k.isBlank() && v != null) {
+                    actions.put(k, CompiledDataScope.fromStarterScope(v));
+                }
+            });
+        }
+        return new YaoguangTianquanActor(
+                vo.tenantId(),
+                vo.tenantCode(),
+                vo.superAdmin() || vo.serviceAccount(),
+                vo.userId(),
+                vo.staffId(),
+                vo.username(),
+                vo.realName(),
+                vo.orgId(),
+                vo.deptId(),
+                vo.extraDeptIds(),
+                vo.ancestorOrgIds(),
+                vo.ancestorDeptIds(),
+                vo.roleCodes(),
+                vo.subscribedApps(),
+                vo.pageCodes(),
+                vo.actionCodes(),
+                menus,
+                actions
+        );
+    }
+
     public record CompiledDataScope(
             String scope,
             boolean all,
@@ -95,12 +188,35 @@ public record YaoguangTianquanActor(
             return new CompiledDataScope("SELF", false, true, List.of(), List.of());
         }
 
+        public static CompiledDataScope fromStarterScope(TianquanCompiledScopeVO vo) {
+            if (vo == null || vo.deny()) {
+                return selfScope();
+            }
+            if (vo.all()) {
+                return allScope();
+            }
+            return new CompiledDataScope(vo.scope(), false, vo.selfOnly(), vo.orgIds(), vo.deptIds());
+        }
+
+        public TianquanCompiledScopeVO toStarterScope() {
+            if (all) {
+                return TianquanCompiledScopeVO.allScope();
+            }
+            return TianquanCompiledScopeVO.of(scope, false, selfOnly, orgIds, deptIds);
+        }
+
         public boolean matchesRow(Long rowOrgId, Long rowDeptId, String rowCreator, String actorUsername) {
             if (all) return true;
-            if (actorUsername != null && actorUsername.equals(rowCreator)) return true;
+            if (actorUsername != null && !actorUsername.isBlank() && rowCreator != null) {
+                String trimmedCreator = rowCreator.trim();
+                String trimmedActor = actorUsername.trim();
+                if (trimmedActor.equals(trimmedCreator) || ("user:" + trimmedActor).equals(trimmedCreator)) {
+                    return true;
+                }
+            }
             if (selfOnly) return false;
-            if (rowOrgId != null && orgIds != null && orgIds.contains(rowOrgId)) return true;
-            if (rowDeptId != null && deptIds != null && deptIds.contains(rowDeptId)) return true;
+            if (rowOrgId != null && rowOrgId > 0L && orgIds != null && orgIds.contains(rowOrgId)) return true;
+            if (rowDeptId != null && rowDeptId > 0L && deptIds != null && deptIds.contains(rowDeptId)) return true;
             return false;
         }
     }
