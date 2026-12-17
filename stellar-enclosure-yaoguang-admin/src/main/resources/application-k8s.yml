@@ -25,7 +25,7 @@ spring:
     enabled: false
   config:
     import:
-      - optional:tianshu-baseline:/var/run/tianshu/config/baseline.json
+      - tianshu-baseline:/var/run/tianshu/config/baseline.json
 
 server:
   ssl:
