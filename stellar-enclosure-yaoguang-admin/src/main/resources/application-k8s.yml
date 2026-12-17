@@ -1,0 +1,257 @@
+# Kubernetes runtime profile for stellar-enclosure-yaoguang-admin.
+# Environment-specific endpoints, tenant bindings, and credentials are supplied via env vars / K8s Secrets / overlay ConfigMap.
+spring:
+  http:
+    converters:
+      preferred-json-mapper: jackson2
+    codecs:
+      preferred-json-mapper: jackson2
+  application:
+    name: stellar-enclosure-yaoguang-admin
+  autoconfigure:
+    exclude:
+      - org.redisson.spring.starter.RedissonAutoConfigurationV4
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 105MB
+  datasource:
+    hikari:
+      maximum-pool-size: ${SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE:4}
+      minimum-idle: ${SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE:1}
+  flyway:
+    enabled: false
+  config:
+    import:
+      - optional:tianshu-baseline:/var/run/tianshu/config/baseline.json
+
+server:
+  ssl:
+    enabled: false
+  http2:
+    enabled: false
+  forward-headers-strategy: none
+  address: 0.0.0.0
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+springdoc:
+  api-docs:
+    enabled: ${YUHENG_OPENAPI_REPORTING_ENABLED:${YAOGUANG_ADMIN_HTTP_OPENAPI_ENABLED:false}}
+    version: OPENAPI_3_1
+  group-configs:
+    - group: yaoguang-admin
+      paths-to-match:
+        - /api/v1/yaoguang/**
+        - /api/v1/yuheng/admin/knowledge-bases/**
+        - /api/v1/yuheng/admin/knowledge-jobs/**
+
+management:
+  tracing:
+    sampling:
+      probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:1.0}
+    export:
+      otlp:
+        enabled: ${MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED:true}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://alloy-cluster.observability.svc.cluster.local:4318/v1/traces}
+  server:
+    port: ${MANAGEMENT_SERVER_PORT:${YAOGUANG_MANAGEMENT_PORT:9090}}
+    ssl:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+      group:
+        readiness:
+          include:
+            - readinessState
+            - gatewayAdminAuditReadiness
+
+yaoguang:
+  portal-avatar:
+    enabled: ${YAOGUANG_PORTAL_AVATAR_ENABLED:false}
+    resource: ${YAOGUANG_PORTAL_AVATAR_RESOURCE:}
+    issuer: ${YAOGUANG_PORTAL_AVATAR_ISSUER:}
+    tenant-id: ${YAOGUANG_PORTAL_AVATAR_TENANT_ID:0}
+    s3-endpoint: ${YAOGUANG_PORTAL_AVATAR_S3_ENDPOINT:https://s3.svc.internal.egon.top}
+    s3-region: ${YAOGUANG_PORTAL_AVATAR_S3_REGION:us-east-1}
+    s3-bucket: ${YAOGUANG_PORTAL_AVATAR_S3_BUCKET:business-files}
+    s3-access-key-id: ${YAOGUANG_PORTAL_AVATAR_S3_ACCESS_KEY_ID:}
+    s3-secret-access-key: ${YAOGUANG_PORTAL_AVATAR_S3_SECRET_ACCESS_KEY:}
+  public-http:
+    allowed-origins: ${YAOGUANG_PUBLIC_HTTP_ALLOWED_ORIGINS:}
+  persistence:
+    tenant-id: ${YAOGUANG_PERSISTENCE_TENANT_ID:}
+    identity-tenant-id: ${YAOGUANG_PERSISTENCE_IDENTITY_TENANT_ID:}
+    service-user-id: ${YAOGUANG_PERSISTENCE_SERVICE_USER_ID:yaoguang}
+    expected-schema-version: ${YAOGUANG_PERSISTENCE_EXPECTED_SCHEMA_VERSION:20261215_001}
+    expected-schema-sha256: ${YAOGUANG_PERSISTENCE_EXPECTED_SCHEMA_SHA256:b4d755c16240d90031f91dffb53d7ce6927d5e41980bcff6abbeecc7dd2dbe27}
+    managed-ddl-enabled: ${STELLAR_YAOGUANG_MANAGED_DDL:false}
+  knowledge:
+    enabled: ${YAOGUANG_KNOWLEDGE_ENABLED:true}
+    worker-enabled: ${YAOGUANG_KNOWLEDGE_WORKER_ENABLED:false}
+    workspace:
+      storage-mode: ${YAOGUANG_WORKSPACE_STORAGE_MODE:S3}
+      s3-endpoint: ${YAOGUANG_WORKSPACE_S3_ENDPOINT:https://s3.svc.internal.egon.top}
+      s3-region: ${YAOGUANG_WORKSPACE_S3_REGION:us-east-1}
+      s3-bucket: ${YAOGUANG_WORKSPACE_S3_BUCKET:business-files}
+      s3-access-key-id: ${YAOGUANG_WORKSPACE_S3_ACCESS_KEY_ID:${YAOGUANG_PORTAL_AVATAR_S3_ACCESS_KEY_ID:}}
+      s3-secret-access-key: ${YAOGUANG_WORKSPACE_S3_SECRET_ACCESS_KEY:${YAOGUANG_PORTAL_AVATAR_S3_SECRET_ACCESS_KEY:}}
+      s3-path-style-access: ${YAOGUANG_WORKSPACE_S3_PATH_STYLE_ACCESS:true}
+      s3-key-prefix: ${YAOGUANG_WORKSPACE_S3_KEY_PREFIX:yaoguang}
+      max-upload-bytes: ${YAOGUANG_WORKSPACE_MAX_UPLOAD_BYTES:104857600}
+    model-client:
+      base-url: ${YAOGUANG_MODEL_CLIENT_BASE_URL:}
+      token-mode: ${YAOGUANG_MODEL_CLIENT_TOKEN_MODE:MANAGED_OAUTH}
+      service-registration-id: ${YAOGUANG_MODEL_CLIENT_REGISTRATION_ID:}
+      resource-uri: ${YAOGUANG_MODEL_CLIENT_RESOURCE_URI:}
+      scopes:
+        - yuheng:llm:read
+        - yuheng:llm:invoke
+  id-authority:
+    redis:
+      config-file: ${YAOGUANG_ID_AUTHORITY_REDIS_CONFIG_FILE:/var/run/stellar/id/client.yml}
+
+tianquan:
+  auth:
+    data-scope:
+      app-code: yaoguang
+      base-url: ${TIANQUAN_SERVICE_BASE_URL:http://tianquan-service.ziwei-test.svc.cluster.local:18120}
+    redis:
+      enabled: ${TIANQUAN_AUTH_REDIS_ENABLED:true}
+      key-prefix: ${TIANQUAN_AUTH_REDIS_KEY_PREFIX:stellar:tq:sess}
+      username: ${TIANQUAN_AUTH_REDIS_USERNAME:}
+      password: ${TIANQUAN_AUTH_REDIS_PASSWORD:}
+
+egon:
+  cola:
+    component:
+      transactional-outbox:
+        enabled: false
+        require-active-transaction: false
+      cache:
+        enabled: false
+      dtp:
+        enabled: ${DTP_ENABLED:false}
+      mybatis-plus:
+        enabled: true
+        ddl:
+          enabled: ${STELLAR_YAOGUANG_MANAGED_DDL:false}
+          auto-migrate: false
+        tenant-id:
+          ignored-tables:
+            - egon_cola_outbox_message
+            - ddl_history
+        sharding:
+          enabled: true
+          mode: SHARDING
+          config-style: STRATEGY
+          transaction-default-type: LOCAL
+          data-sources:
+            - name: yaoguang_single
+              logical-name: yaoguang_single
+              role: PRIMARY
+              driver-class-name: org.postgresql.Driver
+              jdbc-url: ${YAOGUANG_SINGLE_DATABASE_URL:${SPRING_DATASOURCE_URL:}}
+              username: ${SPRING_DATASOURCE_USERNAME:}
+              password: ${SPRING_DATASOURCE_PASSWORD:}
+            - name: yaoguang_0
+              logical-name: yaoguang_0
+              role: PRIMARY
+              driver-class-name: org.postgresql.Driver
+              jdbc-url: ${YAOGUANG_SHARD_0_DATABASE_URL:${SPRING_DATASOURCE_URL:}}
+              username: ${SPRING_DATASOURCE_USERNAME:}
+              password: ${SPRING_DATASOURCE_PASSWORD:}
+            - name: yaoguang_1
+              logical-name: yaoguang_1
+              role: PRIMARY
+              driver-class-name: org.postgresql.Driver
+              jdbc-url: ${YAOGUANG_SHARD_1_DATABASE_URL:${SPRING_DATASOURCE_URL:}}
+              username: ${SPRING_DATASOURCE_USERNAME:}
+              password: ${SPRING_DATASOURCE_PASSWORD:}
+          tables:
+            yaoguang_portal_avatar: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_knowledge_base: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_knowledge_category: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_knowledge_folder: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_knowledge_acl: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_knowledge_document: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_knowledge_revision: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_knowledge_asset: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_knowledge_chunk: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_knowledge_job: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_wiki_page: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_wiki_revision: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_idempotency_record: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            yaoguang_audit_log: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4 }
+            egon_cola_outbox_message: { type: STANDARD_TENANT_ID, sharding-column: tenant_id, table-columns: [tenant_id, shard_slot], shard-groups: [yaoguang_0, yaoguang_1], tables-per-group: 4, schema: egon_outbox }
+            egon_cola_outbox_queue_member: { type: SINGLE, data-source: yaoguang_single, schema: egon_outbox }
+            egon_cola_outbox_queue_lease: { type: SINGLE, data-source: yaoguang_single, schema: egon_outbox }
+            ddl_history: { type: SINGLE, data-source: yaoguang_single, schema: public }
+      tianshu:
+        enabled: false
+        delivery:
+          enabled: false
+        baseline:
+          file: /var/run/tianshu/config/baseline.json
+          scope:
+            tenant-id: ${YAOGUANG_PERSISTENCE_TENANT_ID:}
+            biz-code: ${YAOGUANG_ADMIN_RESOURCE_BIZ_CODE:xingyuan}
+            env: ${DEPLOYMENT_ENV:test}
+            app-code: yaoguang
+            resource-name: application.yml
+          target:
+            binding-id: ${YAOGUANG_CONFIG_TARGET_BINDING_ID:}
+            binding-revision: '1'
+            cluster-id: ${CLUSTER_ID:pveprod}
+            kubernetes-namespace: ${DEPLOYMENT_NAMESPACE:ziwei-test}
+            workload-uid: ${WORKLOAD_UID:}
+            container-name: application
+      yuheng:
+        openapi:
+          enabled: ${YUHENG_OPENAPI_REPORTING_ENABLED:${YAOGUANG_ADMIN_HTTP_OPENAPI_ENABLED:false}}
+          published-groups:
+            - yaoguang-admin
+          biz-code: ${YAOGUANG_ADMIN_RESOURCE_BIZ_CODE:xingyuan}
+          application-code: ${YAOGUANG_ADMIN_RESOURCE_APP_CODE:yaoguang-admin}
+          application-name: ${YAOGUANG_ADMIN_APPLICATION_NAME:瑶光知识库与检索服务}
+          env: ${DEPLOYMENT_ENV:test}
+          namespace: ${DEPLOYMENT_NAMESPACE:ziwei-test}
+          resource-uri: ${YAOGUANG_ADMIN_RESOURCE_URI:}
+          artifact-version: ${YAOGUANG_ADMIN_VERSION:0.0.1-SNAPSHOT}
+          build-id: ${YAOGUANG_ADMIN_BUILD_ID:local}
+          reporting:
+            admin-base-url: ${YUHENG_ADMIN_BASE_URL:}
+            access-key: ${YUHENG_REPORT_ACCESS_KEY:}
+            secret-key: ${YUHENG_REPORT_SECRET_KEY:}
+            ca-cert-file: ${YUHENG_REPORT_CA_CERT_FILE:}
+            fail-fast: ${YUHENG_OPENAPI_REPORT_FAIL_FAST:false}
+      id:
+        enabled: true
+        redis:
+          enabled: true
+          require-lease: true
+          env: ${DEPLOYMENT_ENV:test}
+          app: yaoguang
+          lease-duration: 5m
+          renew-interval: 1m
+
+mybatis-plus:
+  mapper-locations: classpath*:mybatis/mapper/**/*.xml,classpath*:mapper/**/*.xml
+
+logging:
+  structured:
+    format:
+      console: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:logstash}
